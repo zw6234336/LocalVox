@@ -136,6 +136,11 @@ final class FloatingPanel {
         adjustWidth(for: contentView.currentText)
     }
 
+    func reloadLocalizedUI() {
+        contentView.reloadLocalizedUI()
+        adjustWidth(for: contentView.currentText)
+    }
+
     // MARK: - Layout
 
     private func adjustWidth(for text: String) {
@@ -145,7 +150,7 @@ final class FloatingPanel {
         // Right side extras
         let rightExtra: CGFloat
         if contentView.isActionButtonVisible {
-            rightExtra = 88   // refineButtonW(80) + gap(8)
+            rightExtra = 100   // refineButtonW(92) + gap(8)
         } else if contentView.isWaveformVisible {
             rightExtra = 68   // waveform(60) + gap(8)
         } else {
@@ -226,7 +231,8 @@ private class ModernContentView: NSView {
     private static let indicatorGap: CGFloat = 8
     private static let waveformW: CGFloat = 60
     private static let rightPad: CGFloat = 16
-    private static let refineButtonW: CGFloat = 80
+    private var currentMode: FloatingPanelMode = .recording
+    private static let refineButtonW: CGFloat = 92
 
     override init(frame: NSRect) {
         let h = frame.height
@@ -291,17 +297,17 @@ private class ModernContentView: NSView {
             y: (h - 26) / 2,
             width: Self.refineButtonW, height: 26
         ))
-        refineButton.title = "AI 修正"
+        refineButton.title = L10n.tr("floating.button.ai_refine")
         refineButton.font = .systemFont(ofSize: 12, weight: .medium)
         refineButton.isBordered = false
         refineButton.wantsLayer = true
         refineButton.contentTintColor = .controlAccentColor
         refineButton.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.15).cgColor
         refineButton.layer?.cornerRadius = 10
-        refineButton.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "AI 修正文本")
+        refineButton.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: L10n.tr("floating.button.ai_refine.accessibility"))
         refineButton.imagePosition = .imageLeading
-        refineButton.toolTip = "使用 AI 修正并复制文本"
-        refineButton.setAccessibilityLabel("使用 AI 修正文本")
+        refineButton.toolTip = L10n.tr("floating.button.ai_refine.tooltip")
+        refineButton.setAccessibilityLabel(L10n.tr("floating.button.ai_refine.accessibility"))
         refineButton.isHidden = true
 
         super.init(frame: frame)
@@ -404,6 +410,7 @@ private class ModernContentView: NSView {
     }
 
     func setMode(_ mode: FloatingPanelMode) {
+        currentMode = mode
         switch mode {
         case .recording:
             pulsingDot.isHidden = false
@@ -412,7 +419,7 @@ private class ModernContentView: NSView {
             waveformView.isHidden = false
             waveformView.startAnimating()
             textLabel.isHidden = false
-            statusLabel.stringValue = "正在聆听 · 松开按键以完成"
+            statusLabel.stringValue = L10n.tr("floating.status.listening")
             refineButton.isHidden = true
 
         case .finalizing:
@@ -422,9 +429,9 @@ private class ModernContentView: NSView {
             waveformView.stopAnimating()
             waveformView.isHidden = true
             textLabel.isHidden = false
-            statusLabel.stringValue = "正在转写"
+            statusLabel.stringValue = L10n.tr("floating.status.transcribing")
             if textLabel.stringValue.isEmpty {
-                textLabel.stringValue = "识别中…"
+                textLabel.stringValue = L10n.tr("floating.text.recognizing")
             }
             refineButton.isHidden = true
 
@@ -435,8 +442,8 @@ private class ModernContentView: NSView {
             waveformView.stopAnimating()
             waveformView.isHidden = true
             textLabel.isHidden = false
-            statusLabel.stringValue = "正在使用 AI 修正"
-            textLabel.stringValue = "AI 优化中…"
+            statusLabel.stringValue = L10n.tr("floating.status.refining")
+            textLabel.stringValue = L10n.tr("floating.text.refining")
             refineButton.isHidden = true
 
         case .result:
@@ -446,7 +453,7 @@ private class ModernContentView: NSView {
             waveformView.stopAnimating()
             waveformView.isHidden = true
             textLabel.isHidden = false
-            statusLabel.stringValue = "已回填到当前输入位置"
+            statusLabel.stringValue = L10n.tr("floating.status.done")
             refineButton.isHidden = false
 
         case .notice:
@@ -456,8 +463,29 @@ private class ModernContentView: NSView {
             waveformView.stopAnimating()
             waveformView.isHidden = true
             textLabel.isHidden = false
-            statusLabel.stringValue = "LocalVox"
+            statusLabel.stringValue = L10n.tr("common.app_name")
             refineButton.isHidden = true
+        }
+        resizeSubviews(withOldSize: bounds.size)
+    }
+
+    func reloadLocalizedUI() {
+        refineButton.title = L10n.tr("floating.button.ai_refine")
+        refineButton.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: L10n.tr("floating.button.ai_refine.accessibility"))
+        refineButton.toolTip = L10n.tr("floating.button.ai_refine.tooltip")
+        refineButton.setAccessibilityLabel(L10n.tr("floating.button.ai_refine.accessibility"))
+        switch currentMode {
+        case .recording:
+            statusLabel.stringValue = L10n.tr("floating.status.listening")
+        case .finalizing:
+            statusLabel.stringValue = L10n.tr("floating.status.transcribing")
+        case .refining:
+            statusLabel.stringValue = L10n.tr("floating.status.refining")
+            textLabel.stringValue = L10n.tr("floating.text.refining")
+        case .result:
+            statusLabel.stringValue = L10n.tr("floating.status.done")
+        case .notice:
+            statusLabel.stringValue = L10n.tr("common.app_name")
         }
         resizeSubviews(withOldSize: bounds.size)
     }

@@ -25,17 +25,17 @@ enum ReplacementRulePolicy {
         let source = normalizedTerm(original)
         let target = normalizedTerm(replacement)
         guard !source.isEmpty, !target.isEmpty else {
-            return "请同时填写识别错词和正确词。"
+            return L10n.tr("dictionary.validation.both_required")
         }
         guard source != target else {
-            return "识别错词和正确词不能相同。"
+            return L10n.tr("dictionary.validation.must_differ")
         }
         guard source.count <= maximumTermLength, target.count <= maximumTermLength else {
-            return "单个词条请控制在 \(maximumTermLength) 个字符以内。"
+            return L10n.fmt("dictionary.validation.max_length", maximumTermLength)
         }
         guard !containsForbiddenCharacters(source),
               !containsForbiddenCharacters(target) else {
-            return "词条不能包含换行或控制字符。"
+            return L10n.tr("dictionary.validation.no_newlines_or_controls")
         }
         return nil
     }

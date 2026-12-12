@@ -99,7 +99,7 @@ enum APIEndpointError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidOrInsecureURL:
-            return "API URL 无效或不安全；请使用 HTTPS，本机或内网模型可使用 HTTP"
+            return L10n.tr("asr.error.insecure_endpoint")
         }
     }
 }
@@ -126,13 +126,13 @@ enum ASRProvider: String, Codable, CaseIterable, Sendable {
         switch self {
         case .openai:           return "OpenAI Whisper"
         case .gemini:           return "Google Gemini"
-        case .alibaba:          return "阿里云 DashScope"
-        case .bytedance:        return "字节跳动 豆包"
-        case .glm:              return "智谱 GLM"
+        case .alibaba:          return L10n.tr("asr.provider.alibaba")
+        case .bytedance:        return L10n.tr("asr.provider.bytedance")
+        case .glm:              return L10n.tr("asr.provider.glm")
         case .groq:             return "Groq"
-        case .senseVoice:       return "SenseVoice（自托管）"
-        case .cohereTranscribe: return "Cohere Transcribe 2.0（本机）"
-        case .custom:           return "自定义"
+        case .senseVoice:       return L10n.tr("asr.provider.sense_voice")
+        case .cohereTranscribe: return L10n.tr("asr.provider.cohere_transcribe")
+        case .custom:           return L10n.tr("asr.provider.custom")
         }
     }
 
@@ -246,7 +246,7 @@ enum ASRConfigError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .keychainSaveFailed:
-            return "ASR API Key 保存到钥匙串失败"
+            return L10n.tr("asr.error.keychain_save_failed")
         }
     }
 }
@@ -463,9 +463,9 @@ final class ASRService {
         let responseBody = String(data: data, encoding: .utf8) ?? ""
 
         if statusCode == 200 {
-            return "连接正常（状态 200）"
+            return L10n.tr("asr.test.ok_200")
         } else if (statusCode == 400 || statusCode == 422) && Self.looksLikeMissingFileError(responseBody) {
-            return "连接正常（认证通过，测试音频缺失）"
+            return L10n.tr("asr.test.auth_ok_missing_audio")
         } else if statusCode == 401 || statusCode == 403 {
             throw ASRError.httpError(statusCode, "Authentication failed")
         } else {
@@ -563,7 +563,7 @@ final class ASRService {
         let responseBody = String(data: data, encoding: .utf8) ?? ""
 
         if statusCode == 200 {
-            return "连接正常（Gemini \(config.model)）"
+            return L10n.fmt("asr.test.gemini_ok", config.model)
         }
         throw ASRError.httpError(statusCode, String(responseBody.prefix(200)))
     }
@@ -575,9 +575,9 @@ final class ASRService {
 
         var errorDescription: String? {
             switch self {
-            case .invalidURL: return "ASR API URL 无效"
+            case .invalidURL: return L10n.tr("asr.error.invalid_url")
             case .httpError(let code, let msg): return "HTTP \(code): \(msg)"
-            case .invalidResponse: return "响应格式无效"
+            case .invalidResponse: return L10n.tr("asr.error.invalid_response")
             }
         }
     }
@@ -778,9 +778,9 @@ enum CloudValidationStatus: String, Codable, Equatable {
 
     var displayName: String {
         switch self {
-        case .verified: return "云端校验通过"
-        case .differs: return "云端校验发现差异"
-        case .unavailable: return "云端校验暂不可用"
+        case .verified: return L10n.tr("asr.cloud_validation.verified")
+        case .differs: return L10n.tr("asr.cloud_validation.differs")
+        case .unavailable: return L10n.tr("asr.cloud_validation.unavailable")
         }
     }
 }

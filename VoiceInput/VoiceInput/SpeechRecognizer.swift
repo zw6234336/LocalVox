@@ -179,9 +179,9 @@ final class SpeechRecognizer {
         var errorDescription: String? {
             switch self {
             case .recognizerUnavailable:
-                return "Apple 语音识别当前不可用"
+                return L10n.tr("speech.error.unavailable")
             case .onDeviceRecognitionUnavailable:
-                return "当前语言未安装本地离线语音模型"
+                return L10n.tr("speech.error.offline_model_missing")
             }
         }
     }

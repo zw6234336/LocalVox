@@ -14,9 +14,9 @@ enum CorrectionSuggestionOrigin: String, Codable, Equatable {
 
     var displayName: String {
         switch self {
-        case .localRefinement: return "本地成稿差异"
-        case .cloudReview: return "云端语义建议"
-        case .postEdit: return "回改自学习"
+        case .localRefinement: return L10n.tr("learning.origin.local_refinement")
+        case .cloudReview: return L10n.tr("learning.origin.cloud_review")
+        case .postEdit: return L10n.tr("learning.origin.post_edit")
         }
     }
 }

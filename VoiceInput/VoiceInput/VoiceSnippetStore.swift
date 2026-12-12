@@ -36,10 +36,10 @@ enum VoiceSnippetStoreError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .emptyTrigger: return "触发短语不能为空"
-        case .emptyContent: return "片段内容不能为空"
-        case .duplicateTrigger: return "已有相同的触发短语"
-        case .invalidImport: return "导入文件格式无效，或包含重复/空触发短语"
+        case .emptyTrigger: return L10n.tr("snippet.error.empty_trigger")
+        case .emptyContent: return L10n.tr("snippet.error.empty_content")
+        case .duplicateTrigger: return L10n.tr("snippet.error.duplicate_trigger")
+        case .invalidImport: return L10n.tr("snippet.error.invalid_import")
         }
     }
 }

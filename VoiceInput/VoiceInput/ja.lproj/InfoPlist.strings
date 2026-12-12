@@ -1,0 +1,6 @@
+/* Generated localization strings - do not leave keys mismatched across languages */
+
+"CFBundleDisplayName" = "LocalVox";
+"CFBundleName" = "LocalVox";
+"NSMicrophoneUsageDescription" = "LocalVox が音声を録音してローカルで文字起こしするために、マイクへのアクセスが必要です。";
+"NSSpeechRecognitionUsageDescription" = "LocalVox が音声をローカルでテキストに変換するために、音声認識へのアクセスが必要です。";

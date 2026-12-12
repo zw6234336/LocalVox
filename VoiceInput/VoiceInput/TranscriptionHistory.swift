@@ -17,11 +17,11 @@ enum TranscriptionDeliveryStatus: String, Codable {
 
     var displayName: String {
         switch self {
-        case .inserted: return "已安全写入"
-        case .copied: return "文本已复制"
-        case .pendingRecovery: return "待恢复"
-        case .failed: return "处理失败"
-        case .cancelled: return "已取消"
+        case .inserted: return L10n.tr("history.status.inserted")
+        case .copied: return L10n.tr("history.status.copied")
+        case .pendingRecovery: return L10n.tr("history.status.pending_recovery")
+        case .failed: return L10n.tr("history.status.failed")
+        case .cancelled: return L10n.tr("history.status.cancelled")
         }
     }
 }

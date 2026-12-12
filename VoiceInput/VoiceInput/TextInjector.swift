@@ -16,9 +16,9 @@ enum TextInjectionStrategy: String, Equatable {
     var displayName: String {
         switch self {
         case .accessibility:
-            return "辅助功能直写"
+            return L10n.tr("injector.strategy.accessibility")
         case .pasteboard:
-            return "剪贴板粘贴"
+            return L10n.tr("injector.strategy.pasteboard")
         }
     }
 }
@@ -71,6 +71,16 @@ final class TextInjector {
             case .permissionDenied: return "permission_denied"
             case .targetChanged: return "target_changed"
             case .pasteboardFailure: return "pasteboard_failure"
+            }
+        }
+
+        var localizedDiagnosticName: String {
+            switch self {
+            case .success: return L10n.tr("injector.result.success")
+            case .cancelled: return L10n.tr("injector.result.cancelled")
+            case .permissionDenied: return L10n.tr("injector.result.permission_denied")
+            case .targetChanged: return L10n.tr("injector.result.target_changed")
+            case .pasteboardFailure: return L10n.tr("injector.result.pasteboard_failure")
             }
         }
     }
@@ -260,7 +270,7 @@ final class TextInjector {
         startedAt: TimeInterval
     ) {
         let elapsedMilliseconds = max(0, Int((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000))
-        let targetName = target?.localizedName ?? target?.bundleIdentifier ?? "未捕获目标应用"
+        let targetName = target?.localizedName ?? target?.bundleIdentifier ?? L10n.tr("injector.target_uncaptured")
         let diagnostic = InjectionDiagnostic(
             targetDisplayName: targetName,
             strategy: strategy,

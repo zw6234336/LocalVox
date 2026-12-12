@@ -1,0 +1,6 @@
+/* Generated localization strings - do not leave keys mismatched across languages */
+
+"CFBundleDisplayName" = "LocalVox";
+"CFBundleName" = "LocalVox";
+"NSMicrophoneUsageDescription" = "LocalVox가 음성을 녹음하여 로컬에서 텍스트로 변환하려면 마이크 접근 권한이 필요합니다.";
+"NSSpeechRecognitionUsageDescription" = "LocalVox가 음성을 로컬에서 텍스트로 변환하려면 음성 인식 접근 권한이 필요합니다.";

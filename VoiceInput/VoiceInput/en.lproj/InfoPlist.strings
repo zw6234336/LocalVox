@@ -1,0 +1,6 @@
+/* Generated localization strings - do not leave keys mismatched across languages */
+
+"CFBundleDisplayName" = "LocalVox";
+"CFBundleName" = "LocalVox";
+"NSMicrophoneUsageDescription" = "LocalVox needs microphone access to record your speech for local transcription.";
+"NSSpeechRecognitionUsageDescription" = "LocalVox needs speech recognition access to convert your voice to text locally.";

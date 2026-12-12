@@ -8,19 +8,19 @@ enum WritingCleanupLevel: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .verbatim: return "逐字"
-        case .light: return "轻度"
-        case .natural: return "自然"
-        case .polished: return "成稿"
+        case .verbatim: return L10n.tr("writing.cleanup.verbatim.name")
+        case .light: return L10n.tr("writing.cleanup.light.name")
+        case .natural: return L10n.tr("writing.cleanup.natural.name")
+        case .polished: return L10n.tr("writing.cleanup.polished.name")
         }
     }
 
     var detail: String {
         switch self {
-        case .verbatim: return "保留识别文本，仅应用个人词典"
-        case .light: return "去除独立口头语与明显空白"
-        case .natural: return "整理口语表达，保留原意"
-        case .polished: return "按场景生成可发送文本，可随时回看原文"
+        case .verbatim: return L10n.tr("writing.cleanup.verbatim.detail")
+        case .light: return L10n.tr("writing.cleanup.light.detail")
+        case .natural: return L10n.tr("writing.cleanup.natural.detail")
+        case .polished: return L10n.tr("writing.cleanup.polished.detail")
         }
     }
 }
@@ -35,12 +35,12 @@ enum WritingScenario: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .general: return "通用"
-        case .personalMessage: return "消息"
-        case .workMessage: return "工作沟通"
-        case .email: return "邮件"
+        case .general: return L10n.tr("writing.scenario.general.name")
+        case .personalMessage: return L10n.tr("writing.scenario.personal_message.name")
+        case .workMessage: return L10n.tr("writing.scenario.work_message.name")
+        case .email: return L10n.tr("writing.scenario.email.name")
         case .aiPrompt: return "AI Prompt"
-        case .code: return "代码"
+        case .code: return L10n.tr("writing.scenario.code.name")
         }
     }
 
@@ -100,19 +100,19 @@ enum WritingProcessor {
         case .verbatim:
             return WritingProcessingResult(
                 text: dictionaryText,
-                processingNote: "逐字档仅应用了个人词典。",
+                processingNote: L10n.tr("writing.note.verbatim"),
                 shouldAttemptLLMRefinement: false
             )
         case .light:
             return WritingProcessingResult(
                 text: applyLightCleanup(to: dictionaryText),
-                processingNote: "轻度本地整理已去除独立口头语与多余空白。",
+                processingNote: L10n.tr("writing.note.light_only"),
                 shouldAttemptLLMRefinement: false
             )
         case .natural, .polished:
             return WritingProcessingResult(
                 text: applyLightCleanup(to: dictionaryText),
-                processingNote: "已完成本地轻度整理；如启用自动 AI 优化，将按所选场景继续处理。",
+                processingNote: L10n.tr("writing.note.light_auto_ai_ready"),
                 shouldAttemptLLMRefinement: true
             )
         }

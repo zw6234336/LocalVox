@@ -56,9 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         var displayName: String {
             switch self {
-            case .local: return "本地优先"
-            case .balanced: return "Apple 语音优先·ASR 校验"
-            case .cloud: return "本机/云端 ASR 优先（默认）"
+            case .local: return L10n.tr("recognition.mode.local")
+            case .balanced: return L10n.tr("recognition.mode.balanced")
+            case .cloud: return L10n.tr("recognition.mode.cloud")
             }
         }
     }
@@ -229,6 +229,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(Self.defaultLanguage, forKey: Self.languageKey)
         }
 
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(interfaceLanguageDidChange),
+            name: .appInterfaceLanguageDidChange,
+            object: nil
+        )
+
         setupAppMenu()
         setupStatusItem()
         requestPermissions()
@@ -261,11 +268,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !trusted {
             logger.info("Accessibility permission not yet granted.")
             let alert = NSAlert()
-            alert.messageText = "需要辅助功能权限"
-            alert.informativeText = "LocalVox 需要「辅助功能」权限才能将语音文字注入输入框，并抑制 Fn 键弹出 emoji 选择器。\n\n请前往：系统设置 → 隐私与安全性 → 辅助功能\n添加 LocalVox（或 VoiceInput）并开启。\n\n授权后应用会自动生效，无需重启。"
+            alert.messageText = L10n.tr("accessibility.alert.title")
+            alert.informativeText = L10n.tr("accessibility.alert.message")
             alert.alertStyle = .informational
-            alert.addButton(withTitle: "打开系统设置")
-            alert.addButton(withTitle: "稍后")
+            alert.addButton(withTitle: L10n.tr("accessibility.alert.open_settings"))
+            alert.addButton(withTitle: L10n.tr("accessibility.alert.later"))
             let response = alert.runModal()
             if response == .alertFirstButtonReturn {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -281,11 +288,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // App menu
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "关于 LocalVox", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
+        appMenu.addItem(NSMenuItem(title: L10n.tr("appmenu.about"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "设置…", action: #selector(openLLMSettings(_:)), keyEquivalent: ","))
+        appMenu.addItem(NSMenuItem(title: L10n.tr("appmenu.settings"), action: #selector(openLLMSettings(_:)), keyEquivalent: ","))
         appMenu.addItem(.separator())
-        appMenu.addItem(NSMenuItem(title: "退出 LocalVox", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(NSMenuItem(title: L10n.tr("appmenu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
@@ -306,18 +313,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func statusBarActivityText(recording: Bool) -> String {
         if recording {
             return (handsFreeMode || sessionLockedHandsFree)
-                ? "持续录音中，再按 \(hotkeyTrigger.displayName) 即可完成"
-                : "正在聆听，松开完成或轻按锁定长录"
+                ? L10n.fmt("statusbar.activity.handsfree_listening", hotkeyTrigger.displayName)
+                : L10n.tr("statusbar.activity.hold_listening")
         }
         return handsFreeMode
-            ? "按一次 \(hotkeyTrigger.displayName) 开始，再按一次完成"
-            : "轻按 \(hotkeyTrigger.displayName) 持续录音，或按住说话"
+            ? L10n.fmt("statusbar.activity.handsfree_idle", hotkeyTrigger.displayName)
+            : L10n.fmt("statusbar.activity.hold_idle", hotkeyTrigger.displayName)
     }
 
     private func updateStatusBarTooltip(recording: Bool) {
         let activityText = statusBarActivityText(recording: recording)
-        statusItem?.button?.toolTip = "LocalVox · \(activityText)"
-        statusItem?.button?.setAccessibilityLabel("LocalVox，\(activityText)")
+        statusItem?.button?.toolTip = L10n.fmt("statusbar.tooltip", activityText)
+        statusItem?.button?.setAccessibilityLabel(L10n.fmt("statusbar.accessibility", activityText))
     }
 
     private func updateStatusBarIcon(recording: Bool) {
@@ -352,19 +359,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.removeAllItems()
         let activityText = statusBarActivityText(recording: isStatusItemRecording)
 
-        let titleItem = NSMenuItem(title: "LocalVox", action: nil, keyEquivalent: "")
+        let titleItem = NSMenuItem(title: L10n.tr("common.app_name"), action: nil, keyEquivalent: "")
         titleItem.image = NSImage(named: isStatusItemRecording ? "StatusBarIconRecording" : "StatusBarIcon")
         titleItem.isEnabled = false
         menu.addItem(titleItem)
 
-        let usageItem = NSMenuItem(title: isStatusItemRecording ? "正在聆听…" : "就绪 · \(activityText)", action: nil, keyEquivalent: "")
+        let usageItem = NSMenuItem(title: isStatusItemRecording ? L10n.tr("menu.status.listening") : L10n.fmt("menu.status.ready", activityText), action: nil, keyEquivalent: "")
         usageItem.isEnabled = false
         menu.addItem(usageItem)
         menu.addItem(.separator())
 
         // Language submenu
-        let currentLanguageName = Self.languages.first(where: { $0.id == selectedLanguage })?.name ?? "未选择"
-        let langItem = NSMenuItem(title: "语言：\(currentLanguageName)", action: nil, keyEquivalent: "")
+        let currentLanguageName = Self.languages.first(where: { $0.id == selectedLanguage })?.name ?? L10n.tr("common.not_selected")
+        let langItem = NSMenuItem(title: L10n.fmt("menu.speech_language", currentLanguageName), action: nil, keyEquivalent: "")
         langItem.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
         let langMenu = NSMenu()
         for lang in Self.languages {
@@ -377,7 +384,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         langItem.submenu = langMenu
         menu.addItem(langItem)
 
-        let hotkeyItem = NSMenuItem(title: "触发按键：\(hotkeyTrigger.displayName)", action: nil, keyEquivalent: "")
+        // Interface language submenu
+        let currentInterfaceLanguage = AppLocalization.shared.selectedLanguage
+        let uiLangItem = NSMenuItem(
+            title: L10n.fmt("menu.interface_language", currentInterfaceLanguage.displayName),
+            action: nil,
+            keyEquivalent: ""
+        )
+        uiLangItem.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: nil)
+        let uiLangMenu = NSMenu()
+        for language in AppInterfaceLanguage.allCases {
+            let item = NSMenuItem(title: language.displayName, action: #selector(selectInterfaceLanguage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = language.rawValue
+            item.state = language == currentInterfaceLanguage ? .on : .off
+            uiLangMenu.addItem(item)
+        }
+        uiLangItem.submenu = uiLangMenu
+        menu.addItem(uiLangItem)
+
+        let hotkeyItem = NSMenuItem(title: L10n.fmt("menu.hotkey", hotkeyTrigger.displayName), action: nil, keyEquivalent: "")
         hotkeyItem.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)
         let hotkeyMenu = NSMenu()
         var triggers = KeyMonitor.Trigger.presets
@@ -392,14 +418,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hotkeyMenu.addItem(item)
         }
         hotkeyMenu.addItem(.separator())
-        let handsFreeItem = NSMenuItem(title: "免按住模式（按一次开始，再按一次结束）", action: #selector(toggleHandsFreeMode(_:)), keyEquivalent: "")
+        let handsFreeItem = NSMenuItem(title: L10n.tr("menu.hotkey.handsfree"), action: #selector(toggleHandsFreeMode(_:)), keyEquivalent: "")
         handsFreeItem.target = self
         handsFreeItem.state = handsFreeMode ? .on : .off
         hotkeyMenu.addItem(handsFreeItem)
         hotkeyItem.submenu = hotkeyMenu
         menu.addItem(hotkeyItem)
 
-        let recognitionItem = NSMenuItem(title: "识别策略：\(recognitionMode.displayName)", action: nil, keyEquivalent: "")
+        let recognitionItem = NSMenuItem(title: L10n.fmt("menu.recognition_mode", recognitionMode.displayName), action: nil, keyEquivalent: "")
         recognitionItem.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
         let recognitionMenu = NSMenu()
         for mode in RecognitionMode.allCases {
@@ -411,7 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         recognitionMenu.addItem(.separator())
         let skipAppleItem = NSMenuItem(
-            title: "自托管/云端优先时跳过 Apple 语音（零系统语音调用）",
+            title: L10n.tr("menu.recognition.skip_apple_speech"),
             action: #selector(toggleDisableAppleSpeechPreview(_:)),
             keyEquivalent: ""
         )
@@ -423,13 +449,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let profile = writingProfile
         let writingItem = NSMenuItem(
-            title: "成稿：\(profile.cleanupLevel.displayName) · \(profile.scenario.displayName)",
+            title: L10n.fmt("menu.writing_profile", profile.cleanupLevel.displayName, profile.scenario.displayName),
             action: nil,
             keyEquivalent: ""
         )
         writingItem.image = NSImage(systemSymbolName: "text.badge.checkmark", accessibilityDescription: nil)
         let writingMenu = NSMenu()
-        let cleanupTitle = NSMenuItem(title: "整理强度", action: nil, keyEquivalent: "")
+        let cleanupTitle = NSMenuItem(title: L10n.tr("menu.writing.cleanup_level"), action: nil, keyEquivalent: "")
         cleanupTitle.isEnabled = false
         writingMenu.addItem(cleanupTitle)
         for level in WritingCleanupLevel.allCases {
@@ -440,7 +466,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             writingMenu.addItem(item)
         }
         writingMenu.addItem(.separator())
-        let scenarioTitle = NSMenuItem(title: "输出场景", action: nil, keyEquivalent: "")
+        let scenarioTitle = NSMenuItem(title: L10n.tr("menu.writing.scenario"), action: nil, keyEquivalent: "")
         scenarioTitle.isEnabled = false
         writingMenu.addItem(scenarioTitle)
         for scenario in WritingScenario.allCases {
@@ -456,7 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let hasRetryableAudio = AudioCacheManager.shared.hasRetryableAudio()
         if hasRetryableAudio {
             let retryItem = NSMenuItem(
-                title: "重试最近一次云端识别",
+                title: L10n.tr("menu.retry_cloud_asr"),
                 action: #selector(retryLatestFailedCloudTranscription(_:)),
                 keyEquivalent: ""
             )
@@ -466,7 +492,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(retryItem)
 
             let discardRetryItem = NSMenuItem(
-                title: "清除待重试录音",
+                title: L10n.tr("menu.clear_pending_retry"),
                 action: #selector(discardLatestFailedCloudAudio(_:)),
                 keyEquivalent: ""
             )
@@ -476,34 +502,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let repasteItem = NSMenuItem(
-            title: "重新粘贴最近一次转写",
+            title: L10n.tr("menu.repaste_last"),
             action: #selector(repasteLastTranscription(_:)),
             keyEquivalent: ""
         )
         repasteItem.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
-        repasteItem.toolTip = "将本次运行中最近一次转写重新写入当前聚焦的输入框"
+        repasteItem.toolTip = L10n.tr("menu.repaste_last.tooltip")
         repasteItem.target = self
         repasteItem.isEnabled = state == .idle && !lastTranscribedText.isEmpty
         menu.addItem(repasteItem)
 
-        let cancelItem = NSMenuItem(title: "取消当前会话", action: #selector(cancelCurrentSession(_:)), keyEquivalent: "")
+        let cancelItem = NSMenuItem(title: L10n.tr("menu.cancel_session"), action: #selector(cancelCurrentSession(_:)), keyEquivalent: "")
         cancelItem.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
         cancelItem.target = self
         cancelItem.isEnabled = state != .idle
         menu.addItem(cancelItem)
 
         let resetInputStrategyItem = NSMenuItem(
-            title: "重置输入适配",
+            title: L10n.tr("menu.reset_input_adapter"),
             action: #selector(resetTextInjectionStrategies(_:)),
             keyEquivalent: ""
         )
         resetInputStrategyItem.image = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: nil)
-        resetInputStrategyItem.toolTip = "清除各应用已记住的输入方式，下次将自动重新检测"
+        resetInputStrategyItem.toolTip = L10n.tr("menu.reset_input_adapter.tooltip")
         resetInputStrategyItem.target = self
         menu.addItem(resetInputStrategyItem)
 
         let inputDiagnosticsItem = NSMenuItem(
-            title: "文本输入诊断…",
+            title: L10n.tr("menu.input_diagnostics"),
             action: #selector(showTextInjectionDiagnostics(_:)),
             keyEquivalent: ""
         )
@@ -514,16 +540,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // LLM submenu
-        let llmItem = NSMenuItem(title: "AI 优化", action: nil, keyEquivalent: "")
+        let llmItem = NSMenuItem(title: L10n.tr("menu.ai_refinement"), action: nil, keyEquivalent: "")
         llmItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         let llmMenu = NSMenu()
 
-        let enableItem = NSMenuItem(title: "启用", action: #selector(toggleLLM(_:)), keyEquivalent: "")
+        let enableItem = NSMenuItem(title: L10n.tr("menu.ai_refinement.enable"), action: #selector(toggleLLM(_:)), keyEquivalent: "")
         enableItem.target = self
         enableItem.state = llmEnabled ? .on : .off
         llmMenu.addItem(enableItem)
 
-        let autoRefineItem = NSMenuItem(title: "自动 AI 优化", action: #selector(toggleAutoRefine(_:)), keyEquivalent: "")
+        let autoRefineItem = NSMenuItem(title: L10n.tr("menu.ai_refinement.auto"), action: #selector(toggleAutoRefine(_:)), keyEquivalent: "")
         autoRefineItem.target = self
         autoRefineItem.state = llmAutoRefine ? .on : .off
         autoRefineItem.isEnabled = llmEnabled
@@ -531,7 +557,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         llmMenu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "配置 AI 服务…", action: #selector(openLLMSettings(_:)), keyEquivalent: "")
+        let settingsItem = NSMenuItem(title: L10n.tr("menu.ai_refinement.configure"), action: #selector(openLLMSettings(_:)), keyEquivalent: "")
         settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         settingsItem.target = self
         llmMenu.addItem(settingsItem)
@@ -540,11 +566,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(llmItem)
 
         let currentContextApplication = frontmostContextApplication()
-        let contextItem = NSMenuItem(title: "上下文与隐私", action: nil, keyEquivalent: "")
+        let contextItem = NSMenuItem(title: L10n.tr("menu.context_privacy"), action: nil, keyEquivalent: "")
         contextItem.image = NSImage(systemSymbolName: "hand.raised", accessibilityDescription: nil)
         let contextMenu = NSMenu()
         let conversationContextItem = NSMenuItem(
-            title: "允许同应用上下文与光标前后文",
+            title: L10n.tr("menu.context_privacy.app_and_cursor"),
             action: #selector(toggleConversationContext(_:)),
             keyEquivalent: ""
         )
@@ -552,7 +578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         conversationContextItem.state = conversationContextEnabled ? .on : .off
         contextMenu.addItem(conversationContextItem)
 
-        let clipboardContextItem = NSMenuItem(title: "允许剪贴板上下文", action: #selector(toggleLLMClipboardContext(_:)), keyEquivalent: "")
+        let clipboardContextItem = NSMenuItem(title: L10n.tr("menu.context_privacy.clipboard"), action: #selector(toggleLLMClipboardContext(_:)), keyEquivalent: "")
         clipboardContextItem.target = self
         clipboardContextItem.state = llmClipboardContextEnabled ? .on : .off
         contextMenu.addItem(clipboardContextItem)
@@ -564,8 +590,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let protectedApplication = ContextPrivacyStore.shared.isPermanentlyProtected(application)
             let currentAppItem = NSMenuItem(
                 title: protectedApplication
-                    ? "\(name) 属于敏感应用，始终不读取上下文"
-                    : (blocked ? "允许在 \(name) 读取上下文" : "禁止在 \(name) 读取上下文"),
+                    ? L10n.fmt("menu.context_privacy.app_sensitive", name)
+                    : (blocked ? L10n.fmt("menu.context_privacy.allow_app", name) : L10n.fmt("menu.context_privacy.block_app", name)),
                 action: #selector(toggleCurrentApplicationContextBlock(_:)),
                 keyEquivalent: ""
             )
@@ -575,23 +601,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             contextMenu.addItem(currentAppItem)
         }
 
-        let clearContextBlocksItem = NSMenuItem(title: "清除自定义应用屏蔽", action: #selector(clearContextApplicationBlocks(_:)), keyEquivalent: "")
+        let clearContextBlocksItem = NSMenuItem(title: L10n.tr("menu.context_privacy.clear_custom_blocks"), action: #selector(clearContextApplicationBlocks(_:)), keyEquivalent: "")
         clearContextBlocksItem.target = self
         contextMenu.addItem(clearContextBlocksItem)
 
         contextMenu.addItem(.separator())
-        let privacyNote = NSMenuItem(title: "密码管理器等敏感应用始终不读取上下文", action: nil, keyEquivalent: "")
+        let privacyNote = NSMenuItem(title: L10n.tr("menu.context_privacy.note"), action: nil, keyEquivalent: "")
         privacyNote.isEnabled = false
         contextMenu.addItem(privacyNote)
         contextItem.submenu = contextMenu
         menu.addItem(contextItem)
 
-        let snippetsItem = NSMenuItem(title: "文本片段…", action: #selector(openSnippets(_:)), keyEquivalent: "")
+        let snippetsItem = NSMenuItem(title: L10n.tr("menu.snippets"), action: #selector(openSnippets(_:)), keyEquivalent: "")
         snippetsItem.image = NSImage(systemSymbolName: "text.insert", accessibilityDescription: nil)
         snippetsItem.target = self
         menu.addItem(snippetsItem)
 
-        let transformItem = NSMenuItem(title: "剪贴板文本变换", action: nil, keyEquivalent: "")
+        let transformItem = NSMenuItem(title: L10n.tr("menu.clipboard_transform"), action: nil, keyEquivalent: "")
         transformItem.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: nil)
         let transformMenu = NSMenu()
         for transform in SelectionTransform.allCases {
@@ -600,64 +626,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.representedObject = transform.rawValue
             transformMenu.addItem(item)
         }
-        let transformNote = NSMenuItem(title: "只处理并复制当前剪贴板，不会自动粘贴", action: nil, keyEquivalent: "")
+        let transformNote = NSMenuItem(title: L10n.tr("menu.clipboard_transform.note"), action: nil, keyEquivalent: "")
         transformNote.isEnabled = false
         transformMenu.addItem(.separator())
         transformMenu.addItem(transformNote)
         transformItem.submenu = transformMenu
         menu.addItem(transformItem)
 
-        let learningItem = NSMenuItem(title: "个人学习", action: nil, keyEquivalent: "")
+        let learningItem = NSMenuItem(title: L10n.tr("menu.personal_learning"), action: nil, keyEquivalent: "")
         learningItem.image = NSImage(systemSymbolName: "brain", accessibilityDescription: nil)
         let learningMenu = NSMenu()
         let autoEvolveItem = NSMenuItem(
-            title: "回改自进化（注入后无感学习纠错）",
+            title: L10n.tr("menu.learning.auto_evolve"),
             action: #selector(togglePostEditAutoEvolve(_:)),
             keyEquivalent: ""
         )
         autoEvolveItem.target = self
         autoEvolveItem.state = postEditAutoEvolveEnabled ? .on : .off
         learningMenu.addItem(autoEvolveItem)
-        let learningEnabledItem = NSMenuItem(title: "生成本地修正建议", action: #selector(toggleCorrectionLearning(_:)), keyEquivalent: "")
+        let learningEnabledItem = NSMenuItem(title: L10n.tr("menu.learning.generate_suggestions"), action: #selector(toggleCorrectionLearning(_:)), keyEquivalent: "")
         learningEnabledItem.target = self
         learningEnabledItem.state = CorrectionLearningStore.shared.isEnabled ? .on : .off
         learningMenu.addItem(learningEnabledItem)
-        let learningManagerItem = NSMenuItem(title: "查看修正建议…", action: #selector(openLearningSuggestions(_:)), keyEquivalent: "")
+        let learningManagerItem = NSMenuItem(title: L10n.tr("menu.learning.view_suggestions"), action: #selector(openLearningSuggestions(_:)), keyEquivalent: "")
         learningManagerItem.target = self
         learningMenu.addItem(learningManagerItem)
         learningItem.submenu = learningMenu
         menu.addItem(learningItem)
 
         // History menu item
-        let historyItem = NSMenuItem(title: "转写历史…", action: #selector(openHistory(_:)), keyEquivalent: "h")
+        let historyItem = NSMenuItem(title: L10n.tr("menu.history"), action: #selector(openHistory(_:)), keyEquivalent: "h")
         historyItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
         historyItem.target = self
         menu.addItem(historyItem)
 
-        let historyEnabledItem = NSMenuItem(title: "保存转写历史", action: #selector(toggleHistoryEnabled(_:)), keyEquivalent: "")
+        let historyEnabledItem = NSMenuItem(title: L10n.tr("menu.history.save"), action: #selector(toggleHistoryEnabled(_:)), keyEquivalent: "")
         historyEnabledItem.target = self
         historyEnabledItem.state = historyEnabled ? .on : .off
         menu.addItem(historyEnabledItem)
 
         menu.addItem(.separator())
 
-        let settingsMenuItem = NSMenuItem(title: "设置…", action: #selector(openLLMSettings(_:)), keyEquivalent: ",")
+        let settingsMenuItem = NSMenuItem(title: L10n.tr("menu.settings"), action: #selector(openLLMSettings(_:)), keyEquivalent: ",")
         settingsMenuItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         settingsMenuItem.target = self
         menu.addItem(settingsMenuItem)
 
-        let permissionItem = NSMenuItem(title: "权限诊断…", action: #selector(showPermissionDiagnostics(_:)), keyEquivalent: "")
+        let permissionItem = NSMenuItem(title: L10n.tr("menu.permission_diagnostics"), action: #selector(showPermissionDiagnostics(_:)), keyEquivalent: "")
         permissionItem.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: nil)
         permissionItem.target = self
         menu.addItem(permissionItem)
 
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: L10n.tr("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     @objc private func selectLanguage(_ sender: NSMenuItem) {
         guard let langID = sender.representedObject as? String else { return }
         selectedLanguage = langID
+    }
+
+    @objc private func selectInterfaceLanguage(_ sender: NSMenuItem) {
+        guard let rawValue = sender.representedObject as? String,
+              let language = AppInterfaceLanguage(rawValue: rawValue) else {
+            return
+        }
+        AppLocalization.shared.selectedLanguage = language
+    }
+
+    @objc private func interfaceLanguageDidChange() {
+        setupAppMenu()
+        rebuildMenu()
+        floatingPanel.reloadLocalizedUI()
+        settingsWindowController?.reloadLocalizedUI()
+        historyWindowController?.reloadLocalizedUI()
+        snippetWindowController?.reloadLocalizedUI()
+        learningWindowController?.reloadLocalizedUI()
     }
 
     @objc private func selectHotkeyTrigger(_ sender: NSMenuItem) {
@@ -710,11 +754,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard state == .idle else { return }
         guard let audioURL = AudioCacheManager.shared.latestRetryableAudioURL() else {
             rebuildMenu()
-            showRetryStatus("没有可重试的录音")
+            showRetryStatus(L10n.tr("status.retry.none"))
             return
         }
         guard let config = ASRConfig.load() else {
-            showRetryStatus("请先配置云端识别服务，再重试")
+            showRetryStatus(L10n.tr("status.retry.configure_cloud_first"))
             return
         }
 
@@ -728,7 +772,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pipelineStageDurations = [:]
         state = .finalizing
         floatingPanel.setMode(.finalizing)
-        floatingPanel.update(text: "正在重试云端识别…")
+        floatingPanel.update(text: L10n.tr("status.retry.running"))
         floatingPanel.show()
         rebuildMenu()
 
@@ -770,7 +814,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 )
                 self.rebuildMenu()
                 self.floatingPanel.setMode(.notice)
-                self.floatingPanel.update(text: "重试完成，文本已复制")
+                self.floatingPanel.update(text: L10n.tr("status.retry.completed_copied"))
                 self.floatingPanel.show()
 
                 guard await self.waitForActiveSession(nanoseconds: 1_500_000_000, sessionID: sid) else {
@@ -782,7 +826,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.loggerRetryFailure(error)
                 self.updateRetryRecordFailure(recordID: retryRecordID, error: error)
                 self.floatingPanel.setMode(.notice)
-                self.floatingPanel.update(text: "重试失败，可稍后再次尝试")
+                self.floatingPanel.update(text: L10n.tr("status.retry.failed"))
                 self.floatingPanel.show()
 
                 guard await self.waitForActiveSession(nanoseconds: 1_800_000_000, sessionID: sid) else {
@@ -799,11 +843,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let recordID,
            var record = TranscriptionHistory.shared.records.first(where: { $0.id == recordID }) {
             record.hasRetryableAudio = false
-            record.processingNote = "已放弃云端识别重试，保留当前可恢复文本。"
+            record.processingNote = L10n.tr("history.note.retry_abandoned")
             TranscriptionHistory.shared.update(record)
         }
         rebuildMenu()
-        showRetryStatus("已清除待重试录音")
+        showRetryStatus(L10n.tr("status.retry.cleared"))
     }
 
     @objc private func repasteLastTranscription(_ sender: Any?) {
@@ -815,7 +859,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         guard let target = textInjector.captureTarget() else {
-            showRetryStatus("未找到可重新粘贴的目标应用")
+            showRetryStatus(L10n.tr("status.repaste.no_target"))
             return
         }
 
@@ -848,17 +892,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             switch injectionResult {
             case .success:
-                self.showRetryStatus("已重新粘贴最近一次转写")
+                self.showRetryStatus(L10n.tr("status.repaste.done"))
             case .cancelled:
                 return
             case .permissionDenied:
                 self.copyToPasteboard(text)
-                self.showRetryStatus("缺少辅助功能权限，文本已复制")
+                self.showRetryStatus(L10n.tr("status.repaste.no_accessibility"))
             case .targetChanged:
                 self.copyToPasteboard(text)
-                self.showRetryStatus("目标窗口已变化，文本已复制")
+                self.showRetryStatus(L10n.tr("status.repaste.target_changed"))
             case .pasteboardFailure:
-                self.showRetryStatus("无法写入剪贴板，未能重新粘贴")
+                self.showRetryStatus(L10n.tr("status.repaste.clipboard_error"))
             }
         }
     }
@@ -874,16 +918,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
               let transform = SelectionTransform(rawValue: rawValue),
               let source = NSPasteboard.general.string(forType: .string),
               !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showRetryStatus("剪贴板中没有可变换的文本")
+            showRetryStatus(L10n.tr("status.transform.empty_clipboard"))
             return
         }
         guard source.count <= 4_000 else {
-            showRetryStatus("为保证可解释性，剪贴板文本请控制在 4,000 字以内")
+            showRetryStatus(L10n.tr("status.transform.too_long"))
             return
         }
         let result = transform.apply(to: source)
         guard !result.isEmpty else {
-            showRetryStatus("变换未生成文本，已保留原剪贴板")
+            showRetryStatus(L10n.tr("status.transform.no_output"))
             return
         }
         copyToPasteboard(result)
@@ -902,34 +946,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     targetApplication: target?.localizedName,
                     targetApplicationBundleID: target?.bundleIdentifier,
                     usedContext: false,
-                    processingNote: "用户主动执行“\(transform.displayName)”；结果仅复制，未自动粘贴。",
+                    processingNote: L10n.fmt("history.note.transform_applied", transform.displayName),
                     failureDescription: nil,
                     hasRetryableAudio: false
                 )
             )
         }
-        showRetryStatus("已\(transform.displayName)并复制；可在历史中查看或恢复原文")
+        showRetryStatus(L10n.fmt("status.transform.done", transform.displayName))
     }
 
     @objc private func resetTextInjectionStrategies(_ sender: Any?) {
         textInjector.resetStoredStrategies()
         rebuildMenu()
-        showRetryStatus("已重置输入适配，下次将自动重新检测")
+        showRetryStatus(L10n.tr("status.input_adapter.reset"))
     }
 
     @objc private func showTextInjectionDiagnostics(_ sender: Any?) {
         let alert = NSAlert()
-        alert.messageText = "文本输入诊断"
+        alert.messageText = L10n.tr("diagnostics.input.title")
 
         if let diagnostic = textInjector.lastDiagnostic {
-            let strategy = diagnostic.strategy?.displayName ?? "未进入输入阶段"
-            alert.informativeText = "最近一次输入\n目标应用：\(diagnostic.targetDisplayName)\n策略：\(strategy)\n结果：\(diagnostic.result.diagnosticName)\n耗时：\(diagnostic.elapsedMilliseconds) ms\n\n不记录或展示转写正文。"
+            let strategy = diagnostic.strategy?.displayName ?? L10n.tr("diagnostics.input.not_entered")
+            alert.informativeText = L10n.fmt(
+                "diagnostics.input.summary",
+                diagnostic.targetDisplayName,
+                strategy,
+                diagnostic.result.localizedDiagnosticName,
+                diagnostic.elapsedMilliseconds
+            )
         } else {
-            alert.informativeText = "尚无输入记录。完成一次语音转写或重新粘贴后，此处会显示不含转写正文的诊断信息。"
+            alert.informativeText = L10n.tr("diagnostics.input.empty")
         }
 
-        alert.addButton(withTitle: "关闭")
-        alert.addButton(withTitle: "重置输入适配")
+        alert.addButton(withTitle: L10n.tr("common.close"))
+        alert.addButton(withTitle: L10n.tr("diagnostics.input.reset_button"))
         if alert.runModal() == .alertSecondButtonReturn {
             resetTextInjectionStrategies(sender)
         }
@@ -1014,11 +1064,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard record.cloudValidationStatus == .differs,
               let cloudText = record.cloudValidatedText,
               !cloudText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            presentCloudLearningNotice("这条历史没有可用于学习的云端差异文本。")
+            presentCloudLearningNotice(L10n.tr("cloud_learning.error.no_diff_text"))
             return
         }
         guard let config = LLMConfig.load() else {
-            presentCloudLearningNotice("请先在设置中配置“文本优化（LLM）”服务；云端学习不会自动使用或上传历史。")
+            presentCloudLearningNotice(L10n.tr("cloud_learning.error.configure_llm"))
             return
         }
 
@@ -1041,23 +1091,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 )
                 logger.info("[CLOUD_LEARNING_FINISHED] recordID=\(record.id.uuidString, privacy: .public) proposedCount=\(proposedCount, privacy: .public)")
                 if proposedCount > 0 {
-                    presentCloudLearningNotice("已生成 \(proposedCount) 条待确认的词典建议。请在菜单“个人学习 → 查看修正建议”中检查并加入词典。")
+                    presentCloudLearningNotice(L10n.fmt("cloud_learning.result.generated", proposedCount))
                 } else {
-                    presentCloudLearningNotice("云端未发现足够确定的关键词纠错；为避免误改，本次没有生成词典规则。")
+                    presentCloudLearningNotice(L10n.tr("cloud_learning.result.none_found"))
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 logger.warning("[CLOUD_LEARNING_FAILED] reason=\(error.localizedDescription, privacy: .private)")
-                presentCloudLearningNotice("云端学习暂不可用，已保留原始转写与本地词典；不会影响后续输入。")
+                presentCloudLearningNotice(L10n.tr("cloud_learning.error.unavailable"))
             }
         }
     }
 
     private func presentCloudLearningNotice(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "云端学习建议"
+        alert.messageText = L10n.tr("cloud_learning.title")
         alert.informativeText = message
-        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: L10n.tr("common.ok"))
         alert.runModal()
     }
 
@@ -1080,28 +1130,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showPermissionDiagnostics(_ sender: Any?) {
         let microphoneStatus: String
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: microphoneStatus = "已授权"
-        case .notDetermined: microphoneStatus = "尚未请求"
-        case .denied: microphoneStatus = "已拒绝"
-        case .restricted: microphoneStatus = "受系统限制"
-        @unknown default: microphoneStatus = "未知"
+        case .authorized: microphoneStatus = L10n.tr("permission.status.authorized")
+        case .notDetermined: microphoneStatus = L10n.tr("permission.status.not_determined")
+        case .denied: microphoneStatus = L10n.tr("permission.status.denied")
+        case .restricted: microphoneStatus = L10n.tr("permission.status.restricted")
+        @unknown default: microphoneStatus = L10n.tr("permission.status.unknown")
         }
 
         let speechStatus: String
         switch SFSpeechRecognizer.authorizationStatus() {
-        case .authorized: speechStatus = "已授权"
-        case .notDetermined: speechStatus = "尚未请求"
-        case .denied: speechStatus = "已拒绝"
-        case .restricted: speechStatus = "受系统限制"
-        @unknown default: speechStatus = "未知"
+        case .authorized: speechStatus = L10n.tr("permission.status.authorized")
+        case .notDetermined: speechStatus = L10n.tr("permission.status.not_determined")
+        case .denied: speechStatus = L10n.tr("permission.status.denied")
+        case .restricted: speechStatus = L10n.tr("permission.status.restricted")
+        @unknown default: speechStatus = L10n.tr("permission.status.unknown")
         }
 
-        let accessibilityStatus = AXIsProcessTrusted() ? "已授权" : "未授权"
+        let accessibilityStatus = AXIsProcessTrusted() ? L10n.tr("permission.status.authorized") : L10n.tr("permission.status.not_granted")
         let alert = NSAlert()
-        alert.messageText = "权限诊断"
-        alert.informativeText = "麦克风：\(microphoneStatus)\n语音识别：\(speechStatus)\n辅助功能：\(accessibilityStatus)\n\n辅助功能权限用于监听全局触发按键和将识别文本粘贴回原应用。"
-        alert.addButton(withTitle: "打开辅助功能设置")
-        alert.addButton(withTitle: "关闭")
+        alert.messageText = L10n.tr("permission.diagnostics.title")
+        alert.informativeText = L10n.fmt("permission.diagnostics.body", microphoneStatus, speechStatus, accessibilityStatus)
+        alert.addButton(withTitle: L10n.tr("permission.diagnostics.open_accessibility"))
+        alert.addButton(withTitle: L10n.tr("common.close"))
 
         if alert.runModal() == .alertFirstButtonReturn {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -1159,7 +1209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self, self.state == .recording else { return }
                 logger.info("[RECORDING_CANCELLED_BY_ESC]")
                 self.resetSession()
-                self.showRetryStatus("已取消本次录音")
+                self.showRetryStatus(L10n.tr("status.recording.cancelled"))
             }
         }
 
@@ -1188,7 +1238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if handsFreeMode && state != .idle {
-            showRetryStatus("当前会话仍在处理中；可从菜单取消")
+            showRetryStatus(L10n.tr("status.session.busy"))
             return
         }
         startRecordingSession()
@@ -1459,7 +1509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, self.sessionID == sid,
                   self.state == .recording || self.state == .finalizing else { return }
             self.resetSession()
-            self.showRetryStatus("麦克风连接已变化，请重新按住说话")
+            self.showRetryStatus(L10n.tr("status.mic.changed"))
         }
         audioEngine.onLevel = { [weak self] level in
             DispatchQueue.main.async {
@@ -1474,7 +1524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             logger.error("Failed to start audio engine: \(error.localizedDescription)")
             resetSession()
-            showRetryStatus("麦克风暂不可用，请检查系统声音输入后重试")
+            showRetryStatus(L10n.tr("status.mic.unavailable"))
             return
         }
 
@@ -1523,9 +1573,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let elapsed = Int(max(0, ProcessInfo.processInfo.systemUptime - pipelineStartedAt))
         let clock = String(format: "%02d:%02d", elapsed / 60, elapsed % 60)
         if handsFreeMode || sessionLockedHandsFree {
-            floatingPanel.updateStatus("持续录音 \(clock) · 再按 \(hotkeyTrigger.displayName) 完成 · Esc 取消")
+            floatingPanel.updateStatus(L10n.fmt("floating.recording.handsfree", clock, hotkeyTrigger.displayName))
         } else {
-            floatingPanel.updateStatus("正在聆听 \(clock) · 松开完成（轻按可锁定长录）")
+            floatingPanel.updateStatus(L10n.fmt("floating.recording.hold", clock))
         }
     }
 
@@ -1580,7 +1630,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 floatingPanel.update(text: applePreview)
                 logger.info("Apple Speech preview: \(applePreview, privacy: .private)")
             } else {
-                floatingPanel.update(text: "识别中…")
+                floatingPanel.update(text: L10n.tr("floating.text.recognizing"))
             }
 
             if appleRecognizerAvailable {
@@ -1619,7 +1669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         audioDuration: recordingMetrics?.duration
                     )
                 case .timedOut:
-                    externalASRFailureMessage = "语音识别超时，请检查本机服务状态"
+                    externalASRFailureMessage = L10n.tr("status.asr.timeout")
                     logger.info("[CLOUD_PRIMARY_UNAVAILABLE] Falling back to local transcription.")
                     rawText = await awaitAppleFinalizedFallback(
                         available: appleRecognizerAvailable,
@@ -1628,7 +1678,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     )
                     guard !Task.isCancelled, sessionID == sid else { return }
                 case .failed:
-                    externalASRFailureMessage = "语音识别服务不可用，请检查本机服务状态"
+                    externalASRFailureMessage = L10n.tr("status.asr.unavailable")
                     logger.info("[CLOUD_PRIMARY_UNAVAILABLE] Falling back to local transcription.")
                     rawText = await awaitAppleFinalizedFallback(
                         available: appleRecognizerAvailable,
@@ -1664,7 +1714,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     // Cloud is a bounded rescue path only when the local recognizer
                     // produced no usable text. It never turns a healthy local result
                     // into an error state.
-                    floatingPanel.update(text: "正在使用云端兜底…")
+                    floatingPanel.update(text: L10n.tr("floating.asr.cloud_fallback"))
                     let cloudStartedAt = ProcessInfo.processInfo.systemUptime
                     logPipelineStage("cloud_fallback_started", since: keyReleasedAt)
                     let cloudOutcome = await transcribeWithDeadline(
@@ -1704,13 +1754,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             logger.debug("Final transcript: \(trimmed, privacy: .private)")
             guard !trimmed.isEmpty else {
                 if let recordingMetrics, recordingMetrics.isTooShort {
-                    floatingPanel.update(text: "录音时间太短，请重新按住说话")
+                    floatingPanel.update(text: L10n.tr("status.recording.too_short"))
                     guard await waitForActiveSession(nanoseconds: 1_000_000_000, sessionID: sid) else {
                         return
                     }
                     resetSession()
                 } else if let recordingMetrics, !recordingMetrics.containsVoice {
-                    floatingPanel.update(text: "未检测到语音，请检查麦克风")
+                    floatingPanel.update(text: L10n.tr("status.recording.no_speech"))
                     guard await waitForActiveSession(nanoseconds: 1_500_000_000, sessionID: sid) else {
                         return
                     }
@@ -1758,17 +1808,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if refined != finalText {
                         logger.debug("[WRITING_REFINEMENT_APPLIED] AI refinement accepted.")
                         finalText = refined
-                        processingNote = "已按\(profile.cleanupLevel.displayName)档和\(profile.scenario.displayName)场景完成 AI 整理。"
+                        processingNote = L10n.fmt("history.note.ai_polished", profile.cleanupLevel.displayName, profile.scenario.displayName)
                     } else {
-                        processingNote = "AI 已校验，未发现需要改变的内容。"
+                        processingNote = L10n.tr("history.note.ai_unchanged")
                     }
                 } catch {
                     guard !Task.isCancelled, sessionID == sid else { return }
                     logger.warning("[WRITING_REFINEMENT_SKIPPED] AI refinement skipped reason=\(error.localizedDescription, privacy: .private)")
-                    processingNote = "AI 整理未完成，已保留本地整理结果。"
+                    processingNote = L10n.tr("history.note.ai_failed_local_kept")
                 }
             } else if snippetResult.shouldAttemptLLMRefinement {
-                processingNote = "已按\(profile.cleanupLevel.displayName)档完成本地整理；AI 自动优化未启用。"
+                processingNote = L10n.fmt("history.note.local_only", profile.cleanupLevel.displayName)
             }
 
             guard !Task.isCancelled, sessionID == sid else { return }
@@ -1803,24 +1853,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 failureDescription = nil
             case .cancelled:
                 deliveryStatus = .cancelled
-                failureDescription = "用户或系统取消了写入。"
+                failureDescription = L10n.tr("history.failure.cancelled")
             case .permissionDenied:
                 copyToPasteboard(finalText)
                 floatingPanel.show()
-                floatingPanel.update(text: "缺少辅助功能权限，文本已复制")
+                floatingPanel.update(text: L10n.tr("status.inject.no_accessibility"))
                 deliveryStatus = .copied
-                failureDescription = "缺少辅助功能权限，已改为复制文本。"
+                failureDescription = L10n.tr("history.failure.no_accessibility")
             case .targetChanged:
                 copyToPasteboard(finalText)
                 floatingPanel.show()
-                floatingPanel.update(text: "目标窗口已变化，文本已复制")
+                floatingPanel.update(text: L10n.tr("status.inject.target_changed"))
                 deliveryStatus = .copied
-                failureDescription = "目标窗口已变化，已改为复制文本。"
+                failureDescription = L10n.tr("history.failure.target_changed")
             case .pasteboardFailure:
                 floatingPanel.show()
-                floatingPanel.update(text: "无法写入剪贴板，已取消粘贴")
+                floatingPanel.update(text: L10n.tr("status.inject.clipboard_error"))
                 deliveryStatus = .failed
-                failureDescription = "无法写入剪贴板，未能完成文本写入。"
+                failureDescription = L10n.tr("history.failure.clipboard_error")
             }
 
             saveTranscriptionRecord(
@@ -1864,7 +1914,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                             let summary = result.promoted.map { "\($0.original)→\($0.replacement)" }.joined(separator: "、")
                             logger.info("[POST_EDIT_AUTO_EVOLVED] promotedCount=\(result.promoted.count, privacy: .public)")
                             if self.state == .idle {
-                                self.showRetryStatus("已自动学会替换：\(summary)")
+                                self.showRetryStatus(L10n.fmt("status.learning.auto_learned", summary))
                             }
                         }
                     }
@@ -2007,16 +2057,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if refined != baseText {
                     lastTranscribedText = refined
                     copyToPasteboard(refined)
-                    floatingPanel.update(text: "已复制修正文本，可手动替换")
+                    floatingPanel.update(text: L10n.tr("floating.manual_refine.copied"))
                 } else {
-                    floatingPanel.update(text: "无需修正")
+                    floatingPanel.update(text: L10n.tr("floating.manual_refine.no_change"))
                 }
 
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
             } catch {
                 guard !Task.isCancelled, sessionID == sid else { return }
                 logger.warning("LLM refinement failed: \(error.localizedDescription)")
-                floatingPanel.update(text: "优化失败: \(error.localizedDescription)")
+                floatingPanel.update(text: L10n.fmt("floating.manual_refine.failed", error.localizedDescription))
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
             }
 
@@ -2142,11 +2192,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         record.cloudValidatedText = cloudText
         switch status {
         case .verified:
-            record.processingNote = "本地优先已写入，云端校验通过。"
+            record.processingNote = L10n.tr("history.note.local_first_verified")
         case .differs:
-            record.processingNote = "本地优先已写入；云端校验发现差异，未自动覆盖当前输入。"
+            record.processingNote = L10n.tr("history.note.local_first_differs")
         case .unavailable:
-            record.processingNote = "本地优先已写入；云端校验暂不可用，未影响输入。"
+            record.processingNote = L10n.tr("history.note.local_first_unavailable")
         }
         TranscriptionHistory.shared.update(record)
     }
@@ -2162,13 +2212,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .expanded(let snippet):
             return (
                 snippet.content,
-                "已在本地展开短语「\(snippet.trigger)」，内容未发送给 AI 优化。",
+                L10n.fmt("history.note.snippet_expanded", snippet.trigger),
                 false
             )
         case .ambiguous:
             return (
                 text,
-                "检测到重名片段，未自动展开；请在“文本片段”中处理冲突。",
+                L10n.tr("history.note.snippet_conflict"),
                 permitsRefinement
             )
         }
@@ -2177,7 +2227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func restoreRawTextFromHistory(_ record: TranscriptionRecord) {
         guard state == .idle else { return }
         guard !record.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showRetryStatus("这条会话尚无可回写的原文")
+            showRetryStatus(L10n.tr("status.restore_raw.empty"))
             return
         }
         guard let bundleIdentifier = record.targetApplicationBundleID,
@@ -2185,7 +2235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   $0.bundleIdentifier == bundleIdentifier
               }) else {
             copyToPasteboard(record.rawText)
-            showRetryStatus("已复制原文；请在目标应用重新聚焦后粘贴")
+            showRetryStatus(L10n.tr("status.restore_raw.copied"))
             return
         }
 
@@ -2209,7 +2259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   target.bundleIdentifier == bundleIdentifier else {
                 self.copyToPasteboard(record.rawText)
                 self.finishManualRetrySession(sessionID: sid)
-                self.showRetryStatus("未能切回原目标应用，原文已复制")
+                self.showRetryStatus(L10n.tr("status.restore_raw.cannot_switch"))
                 return
             }
 
@@ -2218,17 +2268,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.finishManualRetrySession(sessionID: sid)
             switch result {
             case .success:
-                self.showRetryStatus("已将原文回写到\(record.targetApplication ?? "目标应用")")
+                self.showRetryStatus(L10n.fmt("status.restore_raw.done", record.targetApplication ?? L10n.tr("common.target_app_fallback")))
             case .cancelled:
                 return
             case .permissionDenied:
                 self.copyToPasteboard(record.rawText)
-                self.showRetryStatus("缺少辅助功能权限，原文已复制")
+                self.showRetryStatus(L10n.tr("status.restore_raw.no_accessibility"))
             case .targetChanged:
                 self.copyToPasteboard(record.rawText)
-                self.showRetryStatus("目标窗口已变化，原文已复制")
+                self.showRetryStatus(L10n.tr("status.restore_raw.target_changed"))
             case .pasteboardFailure:
-                self.showRetryStatus("无法回写原文，请从历史中复制")
+                self.showRetryStatus(L10n.tr("status.restore_raw.failed"))
             }
         }
     }
@@ -2250,7 +2300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         record.cleanupLevel = profile.cleanupLevel
         record.scenario = profile.scenario
         record.deliveryStatus = .copied
-        record.processingNote = "云端识别重试完成，结果已复制到剪贴板。"
+        record.processingNote = L10n.tr("history.note.retry_completed")
         record.failureDescription = nil
         record.hasRetryableAudio = false
         record.stageDurations = pipelineStageDurations
@@ -2263,8 +2313,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         record.deliveryStatus = .pendingRecovery
-        record.processingNote = "云端识别重试未完成；可在有效期内再次重试。"
-        record.failureDescription = "重试失败：\(error.localizedDescription)"
+        record.processingNote = L10n.tr("history.note.retry_incomplete")
+        record.failureDescription = L10n.fmt("history.failure.retry_failed", error.localizedDescription)
         record.hasRetryableAudio = AudioCacheManager.shared.hasRetryableAudio()
         TranscriptionHistory.shared.update(record)
     }
@@ -2462,7 +2512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var errorDescription: String? {
             switch self {
             case .autoRefineTimedOut:
-                return "AI 优化超时"
+                return L10n.tr("appflow.error.auto_refine_timed_out")
             }
         }
     }
@@ -2473,7 +2523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var errorDescription: String? {
             switch self {
             case .emptyTranscript:
-                return "云端未返回文本"
+                return L10n.tr("retryflow.error.empty_transcript")
             }
         }
     }

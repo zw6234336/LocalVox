@@ -241,7 +241,7 @@ final class AudioEngine {
         case unavailable
 
         var errorDescription: String? {
-            "麦克风暂不可用，请检查系统声音输入后重试"
+            L10n.tr("audio.error.microphone_unavailable")
         }
     }
 }

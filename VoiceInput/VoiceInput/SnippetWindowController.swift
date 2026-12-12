@@ -5,22 +5,29 @@ final class SnippetWindowController: NSWindowController, NSTableViewDataSource, 
     private let store: VoiceSnippetStore
     private var snippets: [VoiceSnippet] = []
     private var tableView: NSTableView!
+    private var titleLabel: NSTextField!
+    private var hintLabel: NSTextField!
     private var countLabel: NSTextField!
+    private var triggerColumn: NSTableColumn!
+    private var contentColumn: NSTableColumn!
+    private var addButton: NSButton!
     private var editButton: NSButton!
     private var deleteButton: NSButton!
+    private var importButton: NSButton!
+    private var exportButton: NSButton!
 
     convenience init(store: VoiceSnippetStore = .shared) {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 680, height: 440),
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 440),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
-        window.title = "文本片段"
+        window.title = L10n.tr("snippets.window.title")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unifiedCompact
-        window.minSize = NSSize(width: 640, height: 320)
+        window.minSize = NSSize(width: 680, height: 320)
         window.isReleasedWhenClosed = false
         self.init(window: window, store: store)
         setupUI()
@@ -39,50 +46,50 @@ final class SnippetWindowController: NSWindowController, NSTableViewDataSource, 
     private func setupUI() {
         guard let contentView = window?.contentView else { return }
         let padding: CGFloat = 20
-        let width: CGFloat = 680
+        let width: CGFloat = 720
 
-        let title = NSTextField(labelWithString: "本地文本片段")
-        title.font = .systemFont(ofSize: 20, weight: .bold)
-        title.frame = NSRect(x: padding, y: 390, width: 240, height: 26)
-        title.autoresizingMask = [.maxXMargin, .minYMargin]
-        contentView.addSubview(title)
+        titleLabel = NSTextField(labelWithString: L10n.tr("snippets.header.title"))
+        titleLabel.font = .systemFont(ofSize: 20, weight: .bold)
+        titleLabel.frame = NSRect(x: padding, y: 390, width: 290, height: 26)
+        titleLabel.autoresizingMask = [.maxXMargin, .minYMargin]
+        contentView.addSubview(titleLabel)
 
         countLabel = NSTextField(labelWithString: "")
         countLabel.font = .systemFont(ofSize: 12)
         countLabel.textColor = .secondaryLabelColor
-        countLabel.frame = NSRect(x: padding, y: 370, width: 420, height: 17)
+        countLabel.frame = NSRect(x: padding, y: 370, width: 320, height: 17)
         countLabel.autoresizingMask = [.width, .minYMargin]
         contentView.addSubview(countLabel)
 
-        let addButton = makeButton(title: "添加", symbol: "plus", action: #selector(addSnippet))
-        addButton.frame = NSRect(x: width - padding - 58, y: 388, width: 58, height: 28)
+        addButton = makeButton(title: L10n.tr("common.add"), symbol: "plus", action: #selector(addSnippet))
+        addButton.frame = NSRect(x: width - padding - 68, y: 388, width: 68, height: 28)
         contentView.addSubview(addButton)
 
-        editButton = makeButton(title: "编辑", symbol: "pencil", action: #selector(editSelected))
-        editButton.frame = NSRect(x: width - padding - 58 - 64, y: 388, width: 60, height: 28)
+        editButton = makeButton(title: L10n.tr("common.edit"), symbol: "pencil", action: #selector(editSelected))
+        editButton.frame = NSRect(x: width - padding - 68 - 70, y: 388, width: 66, height: 28)
         contentView.addSubview(editButton)
 
-        deleteButton = makeButton(title: "删除", symbol: "trash", action: #selector(deleteSelected))
-        deleteButton.frame = NSRect(x: width - padding - 58 - 64 - 64, y: 388, width: 60, height: 28)
+        deleteButton = makeButton(title: L10n.tr("common.delete"), symbol: "trash", action: #selector(deleteSelected))
+        deleteButton.frame = NSRect(x: width - padding - 68 - 70 - 76, y: 388, width: 72, height: 28)
         deleteButton.contentTintColor = .systemRed
         contentView.addSubview(deleteButton)
 
-        let importButton = makeButton(title: "导入", symbol: "square.and.arrow.down", action: #selector(importSnippets))
-        importButton.frame = NSRect(x: width - padding - 58 - 64 - 64 - 64, y: 388, width: 60, height: 28)
-        importButton.toolTip = "用 JSON 文件替换当前片段"
+        importButton = makeButton(title: L10n.tr("snippets.button.import"), symbol: "square.and.arrow.down", action: #selector(importSnippets))
+        importButton.frame = NSRect(x: width - padding - 68 - 70 - 76 - 80, y: 388, width: 76, height: 28)
+        importButton.toolTip = L10n.tr("snippets.button.import.tooltip")
         contentView.addSubview(importButton)
 
-        let exportButton = makeButton(title: "导出", symbol: "square.and.arrow.up", action: #selector(exportSnippets))
-        exportButton.frame = NSRect(x: width - padding - 58 - 64 - 64 - 64 - 64, y: 388, width: 60, height: 28)
-        exportButton.toolTip = "导出为 JSON 文件"
+        exportButton = makeButton(title: L10n.tr("snippets.button.export"), symbol: "square.and.arrow.up", action: #selector(exportSnippets))
+        exportButton.frame = NSRect(x: width - padding - 68 - 70 - 76 - 80 - 80, y: 388, width: 76, height: 28)
+        exportButton.toolTip = L10n.tr("snippets.button.export.tooltip")
         contentView.addSubview(exportButton)
 
-        let hint = NSTextField(labelWithString: "说出与触发短语完全一致的话即可展开；片段永远在本机处理，且不会再被 AI 改写。")
-        hint.font = .systemFont(ofSize: 11)
-        hint.textColor = .secondaryLabelColor
-        hint.frame = NSRect(x: padding, y: 346, width: width - padding * 2, height: 16)
-        hint.autoresizingMask = [.width, .minYMargin]
-        contentView.addSubview(hint)
+        hintLabel = NSTextField(labelWithString: L10n.tr("snippets.hint"))
+        hintLabel.font = .systemFont(ofSize: 11)
+        hintLabel.textColor = .secondaryLabelColor
+        hintLabel.frame = NSRect(x: padding, y: 346, width: width - padding * 2, height: 16)
+        hintLabel.autoresizingMask = [.width, .minYMargin]
+        contentView.addSubview(hintLabel)
 
         let scroll = NSScrollView(frame: NSRect(x: padding, y: padding, width: width - padding * 2, height: 312))
         scroll.hasVerticalScroller = true
@@ -95,14 +102,14 @@ final class SnippetWindowController: NSWindowController, NSTableViewDataSource, 
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.allowsMultipleSelection = false
 
-        let triggerColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("trigger"))
-        triggerColumn.title = "触发短语"
-        triggerColumn.width = 180
+        triggerColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("trigger"))
+        triggerColumn.title = L10n.tr("snippets.col.trigger")
+        triggerColumn.width = 190
         triggerColumn.minWidth = 120
         tableView.addTableColumn(triggerColumn)
-        let contentColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("content"))
-        contentColumn.title = "展开内容"
-        contentColumn.width = 430
+        contentColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("content"))
+        contentColumn.title = L10n.tr("snippets.col.content")
+        contentColumn.width = 460
         contentColumn.minWidth = 220
         tableView.addTableColumn(contentColumn)
         scroll.documentView = tableView
@@ -116,8 +123,24 @@ final class SnippetWindowController: NSWindowController, NSTableViewDataSource, 
     private func reload() {
         snippets = store.snippets
         tableView?.reloadData()
-        countLabel?.stringValue = snippets.isEmpty ? "尚无片段。添加后即可用语音触发。" : "共 \(snippets.count) 个片段 · 本机保存"
+        countLabel?.stringValue = snippets.isEmpty ? L10n.tr("snippets.count.empty") : L10n.fmt("snippets.count.nonempty", snippets.count)
         updateSelectionState()
+    }
+
+    func reloadLocalizedUI() {
+        window?.title = L10n.tr("snippets.window.title")
+        titleLabel?.stringValue = L10n.tr("snippets.header.title")
+        addButton?.title = L10n.tr("common.add")
+        editButton?.title = L10n.tr("common.edit")
+        deleteButton?.title = L10n.tr("common.delete")
+        importButton?.title = L10n.tr("snippets.button.import")
+        importButton?.toolTip = L10n.tr("snippets.button.import.tooltip")
+        exportButton?.title = L10n.tr("snippets.button.export")
+        exportButton?.toolTip = L10n.tr("snippets.button.export.tooltip")
+        hintLabel?.stringValue = L10n.tr("snippets.hint")
+        triggerColumn?.title = L10n.tr("snippets.col.trigger")
+        contentColumn?.title = L10n.tr("snippets.col.content")
+        reload()
     }
 
     private func updateSelectionState() {
@@ -138,11 +161,11 @@ final class SnippetWindowController: NSWindowController, NSTableViewDataSource, 
     @objc private func deleteSelected() {
         guard let selectedSnippet else { return }
         let alert = NSAlert()
-        alert.messageText = "删除文本片段？"
-        alert.informativeText = "“\(selectedSnippet.trigger)”将不再展开。"
+        alert.messageText = L10n.tr("snippets.delete.title")
+        alert.informativeText = L10n.fmt("snippets.delete.message", selectedSnippet.trigger)
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "删除")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L10n.tr("common.delete"))
+        alert.addButton(withTitle: L10n.tr("common.cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         store.remove(id: selectedSnippet.id)
         reload()
@@ -157,11 +180,11 @@ final class SnippetWindowController: NSWindowController, NSTableViewDataSource, 
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
             let confirmation = NSAlert()
-            confirmation.messageText = "替换全部文本片段？"
-            confirmation.informativeText = "导入会用文件中的片段替换当前 \(self.snippets.count) 个本地片段。"
+            confirmation.messageText = L10n.tr("snippets.import.title")
+            confirmation.informativeText = L10n.fmt("snippets.import.message", self.snippets.count)
             confirmation.alertStyle = .warning
-            confirmation.addButton(withTitle: "替换")
-            confirmation.addButton(withTitle: "取消")
+            confirmation.addButton(withTitle: L10n.tr("common.replace"))
+            confirmation.addButton(withTitle: L10n.tr("common.cancel"))
             guard confirmation.runModal() == .alertFirstButtonReturn else { return }
             do {
                 let data = try Data(contentsOf: url)
@@ -190,14 +213,14 @@ final class SnippetWindowController: NSWindowController, NSTableViewDataSource, 
 
     private func presentEditor(existing: VoiceSnippet?) {
         let alert = NSAlert()
-        alert.messageText = existing == nil ? "添加文本片段" : "编辑文本片段"
-        alert.informativeText = "触发短语必须唯一；展开内容会原样插入（支持多行）。"
-        alert.addButton(withTitle: "保存")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = existing == nil ? L10n.tr("snippets.editor.title.add") : L10n.tr("snippets.editor.title.edit")
+        alert.informativeText = L10n.tr("snippets.editor.message")
+        alert.addButton(withTitle: L10n.tr("common.save"))
+        alert.addButton(withTitle: L10n.tr("common.cancel"))
 
         let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 380, height: 138))
         let triggerField = NSTextField(frame: NSRect(x: 86, y: 106, width: 290, height: 24))
-        triggerField.placeholderString = "例如：插入周报模板"
+        triggerField.placeholderString = L10n.tr("snippets.editor.placeholder")
         triggerField.stringValue = existing?.trigger ?? ""
         accessory.addSubview(triggerField)
 
@@ -213,8 +236,8 @@ final class SnippetWindowController: NSWindowController, NSTableViewDataSource, 
         contentScroll.documentView = contentView
         accessory.addSubview(contentScroll)
 
-        accessory.addSubview(makeAccessoryLabel("触发短语：", y: 108))
-        accessory.addSubview(makeAccessoryLabel("展开内容：", y: 76))
+        accessory.addSubview(makeAccessoryLabel(L10n.tr("snippets.editor.trigger_label"), y: 108))
+        accessory.addSubview(makeAccessoryLabel(L10n.tr("snippets.editor.content_label"), y: 76))
         alert.accessoryView = accessory
 
         guard alert.runModal() == .alertFirstButtonReturn else { return }

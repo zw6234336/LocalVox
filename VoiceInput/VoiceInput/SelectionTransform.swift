@@ -6,15 +6,15 @@ enum SelectionTransform: String, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .normalizeWhitespace: return "整理空白"
-        case .markdownList: return "转为 Markdown 清单"
+        case .normalizeWhitespace: return L10n.tr("transform.normalize_whitespace.name")
+        case .markdownList: return L10n.tr("transform.markdown_list.name")
         }
     }
 
     var detail: String {
         switch self {
-        case .normalizeWhitespace: return "合并多余空格与空行，不改变文字顺序"
-        case .markdownList: return "将每个非空行显式加为 - 清单项"
+        case .normalizeWhitespace: return L10n.tr("transform.normalize_whitespace.detail")
+        case .markdownList: return L10n.tr("transform.markdown_list.detail")
         }
     }
 

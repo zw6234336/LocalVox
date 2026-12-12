@@ -4,7 +4,20 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     // MARK: - UI Properties
 
+    // Header & Language
+    private var headerTitleLabel: NSTextField!
+    private var headerSubtitleLabel: NSTextField!
+    private var interfaceLanguageLabel: NSTextField!
+    private var interfaceLanguagePopup: NSPopUpButton!
+
     // ASR fields
+    private var asrSectionTitleLabel: NSTextField!
+    private var asrSectionHintLabel: NSTextField!
+    private var asrProviderLabel: NSTextField!
+    private var asrURLLabel: NSTextField!
+    private var asrKeyLabel: NSTextField!
+    private var asrModelLabel: NSTextField!
+    private var asrClearButton: NSButton!
     private var asrProviderPopup: NSPopUpButton!
     private var asrURLField: NSTextField!
     private var asrKeyField: NSSecureTextField!
@@ -17,6 +30,8 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     private var asrStatusIndicator: NSImageView!
 
     // Recording trigger
+    private var triggerTitleLabel: NSTextField!
+    private var triggerHintLabel: NSTextField!
     private var recordingTriggerValueLabel: NSTextField!
     private var recordingTriggerCaptureButton: NSButton!
     private var recordingTriggerResetButton: NSButton!
@@ -25,6 +40,12 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     private var isCapturingRecordingTrigger = false
 
     // LLM fields
+    private var llmSectionTitleLabel: NSTextField!
+    private var llmSectionHintLabel: NSTextField!
+    private var llmURLLabel: NSTextField!
+    private var llmKeyLabel: NSTextField!
+    private var llmModelLabel: NSTextField!
+    private var llmClearButton: NSButton!
     private var llmURLField: NSTextField!
     private var llmKeyField: NSSecureTextField!
     private var llmKeyPlainField: NSTextField!
@@ -36,6 +57,12 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     private var llmStatusIndicator: NSImageView!
 
     // Dictionary fields
+    private var dictSectionTitleLabel: NSTextField!
+    private var dictSectionHintLabel: NSTextField!
+    private var dictAddButton: NSButton!
+    private var dictRemoveButton: NSButton!
+    private var dictOriginalColumn: NSTableColumn!
+    private var dictReplacementColumn: NSTableColumn!
     private var dictTableView: NSTableView!
     private var dictEntries: [ReplacementEntry] = []
 
@@ -51,9 +78,9 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     // MARK: - Layout Constants
 
-    private let windowWidth: CGFloat = 600
+    private let windowWidth: CGFloat = 640
     private let padding: CGFloat = 24
-    private let labelWidth: CGFloat = 80
+    private let labelWidth: CGFloat = 96
     private var fieldWidth: CGFloat { windowWidth - padding * 2 - labelWidth - 8 }
     private let fieldHeight: CGFloat = 24
     private let sectionGap: CGFloat = 20
@@ -62,12 +89,12 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     convenience init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 850),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 850),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
-        window.title = "LocalVox 设置"
+        window.title = L10n.tr("settings.window.title")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unifiedCompact
@@ -93,16 +120,32 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         headerIcon.imageScaling = .scaleProportionallyUpOrDown
         contentView.addSubview(headerIcon)
 
-        let titleLabel = NSTextField(labelWithString: "LocalVox 设置")
-        titleLabel.font = .systemFont(ofSize: 22, weight: .bold)
-        titleLabel.frame = NSRect(x: padding + 40, y: 804, width: windowWidth - padding * 2 - 40, height: 28)
-        contentView.addSubview(titleLabel)
+        headerTitleLabel = NSTextField(labelWithString: L10n.tr("settings.header.title"))
+        headerTitleLabel.font = .systemFont(ofSize: 22, weight: .bold)
+        headerTitleLabel.frame = NSRect(x: padding + 40, y: 804, width: 280, height: 28)
+        contentView.addSubview(headerTitleLabel)
 
-        let subtitleLabel = NSTextField(labelWithString: "配置录音触发键、识别服务、文本优化与个人术语，所有密钥仅保存在本机钥匙串。")
-        subtitleLabel.font = .systemFont(ofSize: 12)
-        subtitleLabel.textColor = .secondaryLabelColor
-        subtitleLabel.frame = NSRect(x: padding + 40, y: 786, width: windowWidth - padding * 2 - 40, height: 17)
-        contentView.addSubview(subtitleLabel)
+        interfaceLanguageLabel = NSTextField(labelWithString: L10n.tr("settings.interface_language.label"))
+        interfaceLanguageLabel.alignment = .right
+        interfaceLanguageLabel.font = .systemFont(ofSize: 12)
+        interfaceLanguageLabel.textColor = .secondaryLabelColor
+        interfaceLanguageLabel.frame = NSRect(x: windowWidth - padding - 165 - 88, y: 807, width: 84, height: 18)
+        contentView.addSubview(interfaceLanguageLabel)
+
+        interfaceLanguagePopup = NSPopUpButton(frame: NSRect(x: windowWidth - padding - 165, y: 803, width: 165, height: 26), pullsDown: false)
+        for language in AppInterfaceLanguage.allCases {
+            interfaceLanguagePopup.addItem(withTitle: language.displayName)
+        }
+        interfaceLanguagePopup.target = self
+        interfaceLanguagePopup.action = #selector(interfaceLanguageChanged)
+        contentView.addSubview(interfaceLanguagePopup)
+
+        headerSubtitleLabel = NSTextField(labelWithString: L10n.tr("settings.header.subtitle"))
+        headerSubtitleLabel.font = .systemFont(ofSize: 12)
+        headerSubtitleLabel.textColor = .secondaryLabelColor
+        headerSubtitleLabel.lineBreakMode = .byTruncatingTail
+        headerSubtitleLabel.frame = NSRect(x: padding + 40, y: 786, width: windowWidth - padding * 2 - 40, height: 17)
+        contentView.addSubview(headerSubtitleLabel)
 
         contentView.addSubview(makeSeparator(y: 774))
 
@@ -113,41 +156,45 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         triggerIcon.imageScaling = .scaleProportionallyUpOrDown
         contentView.addSubview(triggerIcon)
 
-        let triggerTitle = NSTextField(labelWithString: "录音触发键")
-        triggerTitle.font = .systemFont(ofSize: 13, weight: .semibold)
-        triggerTitle.frame = NSRect(x: padding + 26, y: 728, width: 86, height: 20)
-        contentView.addSubview(triggerTitle)
+        triggerTitleLabel = NSTextField(labelWithString: L10n.tr("settings.trigger.title"))
+        triggerTitleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        triggerTitleLabel.frame = NSRect(x: padding + 26, y: 728, width: 118, height: 20)
+        contentView.addSubview(triggerTitleLabel)
 
         recordingTriggerValueLabel = NSTextField(labelWithString: "")
         recordingTriggerValueLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
         recordingTriggerValueLabel.textColor = .labelColor
-        recordingTriggerValueLabel.frame = NSRect(x: padding + 116, y: 728, width: 116, height: 20)
+        recordingTriggerValueLabel.frame = NSRect(x: padding + 148, y: 728, width: 124, height: 20)
         contentView.addSubview(recordingTriggerValueLabel)
 
-        recordingTriggerCaptureButton = NSButton(title: "重新绑定", target: self, action: #selector(beginRecordingTriggerCapture))
+        recordingTriggerCaptureButton = NSButton(title: L10n.tr("settings.trigger.rebind"), target: self, action: #selector(beginRecordingTriggerCapture))
         recordingTriggerCaptureButton.bezelStyle = .rounded
-        recordingTriggerCaptureButton.frame = NSRect(x: 354, y: 724, width: 86, height: 28)
-        recordingTriggerCaptureButton.toolTip = "按住一个按键，松开即可结束录音"
+        recordingTriggerCaptureButton.frame = NSRect(x: windowWidth - padding - 96 - 8 - 96, y: 724, width: 96, height: 28)
+        recordingTriggerCaptureButton.toolTip = L10n.tr("settings.trigger.rebind.tooltip")
         contentView.addSubview(recordingTriggerCaptureButton)
 
-        recordingTriggerResetButton = NSButton(title: "恢复 Fn", target: self, action: #selector(resetRecordingTrigger))
+        recordingTriggerResetButton = NSButton(title: L10n.tr("settings.trigger.reset_fn"), target: self, action: #selector(resetRecordingTrigger))
         recordingTriggerResetButton.bezelStyle = .rounded
-        recordingTriggerResetButton.frame = NSRect(x: 448, y: 724, width: 78, height: 28)
+        recordingTriggerResetButton.frame = NSRect(x: windowWidth - padding - 96, y: 724, width: 96, height: 28)
         contentView.addSubview(recordingTriggerResetButton)
 
-        let triggerHint = NSTextField(labelWithString: "按住开始录音，松开完成转写；推荐使用 Fn、右 Option 或功能键。")
-        triggerHint.font = .systemFont(ofSize: 11)
-        triggerHint.textColor = .secondaryLabelColor
-        triggerHint.frame = NSRect(x: padding + 26, y: 708, width: windowWidth - padding * 2 - 26, height: 16)
-        contentView.addSubview(triggerHint)
+        triggerHintLabel = NSTextField(labelWithString: L10n.tr("settings.trigger.hint"))
+        triggerHintLabel.font = .systemFont(ofSize: 11)
+        triggerHintLabel.textColor = .secondaryLabelColor
+        triggerHintLabel.frame = NSRect(x: padding + 26, y: 708, width: windowWidth - padding * 2 - 26, height: 16)
+        contentView.addSubview(triggerHintLabel)
 
         var y: CGFloat = 678
 
         // ── ASR Section ──
-        y = layoutSectionHeader(in: contentView, y: y, title: "语音识别 (ASR)", hint: "配置云端语音识别服务；留空则使用本地 Apple 语音识别", iconName: "ASRIcon")
+        let asrHeader = layoutSectionHeader(in: contentView, y: y, title: L10n.tr("settings.asr.title"), hint: L10n.tr("settings.asr.hint"), iconName: "ASRIcon")
+        asrSectionTitleLabel = asrHeader.titleLabel
+        asrSectionHintLabel = asrHeader.hintLabel
+        y = asrHeader.nextY
 
         y -= 32
-        contentView.addSubview(makeLabel("服务商:", y: y))
+        asrProviderLabel = makeLabel(L10n.tr("settings.asr.provider"), y: y)
+        contentView.addSubview(asrProviderLabel)
         asrProviderPopup = NSPopUpButton(frame: NSRect(x: padding + labelWidth + 8, y: y - 2, width: fieldWidth, height: 28), pullsDown: false)
         for provider in ASRProvider.allCases {
             asrProviderPopup.addItem(withTitle: provider.displayName)
@@ -157,21 +204,23 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         contentView.addSubview(asrProviderPopup)
 
         y -= 32
-        contentView.addSubview(makeLabel("API URL:", y: y))
+        asrURLLabel = makeLabel(L10n.tr("settings.asr.api_url"), y: y)
+        contentView.addSubview(asrURLLabel)
         asrURLField = makeTextField(placeholder: "https://api.openai.com/v1/audio/transcriptions", y: y)
         contentView.addSubview(asrURLField)
 
         y -= 32
-        contentView.addSubview(makeLabel("API Key:", y: y))
+        asrKeyLabel = makeLabel(L10n.tr("settings.asr.api_key"), y: y)
+        contentView.addSubview(asrKeyLabel)
         let asrKeyFieldWidth = fieldWidth - 28
         asrKeyField = NSSecureTextField()
-        asrKeyField.placeholderString = "your-api-key"
+        asrKeyField.placeholderString = L10n.tr("settings.asr.key_placeholder.default")
         asrKeyField.frame = NSRect(x: padding + labelWidth + 8, y: y, width: asrKeyFieldWidth, height: fieldHeight)
         asrKeyField.bezelStyle = .roundedBezel
         contentView.addSubview(asrKeyField)
 
         asrKeyPlainField = NSTextField()
-        asrKeyPlainField.placeholderString = "your-api-key"
+        asrKeyPlainField.placeholderString = L10n.tr("settings.asr.key_placeholder.default")
         asrKeyPlainField.frame = NSRect(x: padding + labelWidth + 8, y: y, width: asrKeyFieldWidth, height: fieldHeight)
         asrKeyPlainField.bezelStyle = .roundedBezel
         asrKeyPlainField.isHidden = true
@@ -181,15 +230,16 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         contentView.addSubview(asrKeyEyeButton)
 
         y -= 32
-        contentView.addSubview(makeLabel("模型:", y: y))
+        asrModelLabel = makeLabel(L10n.tr("settings.asr.model"), y: y)
+        contentView.addSubview(asrModelLabel)
         asrModelField = makeTextField(placeholder: "glm-asr-2512", y: y)
         contentView.addSubview(asrModelField)
 
         y -= 36
-        asrTestButton = NSButton(title: " 测试连接", target: self, action: #selector(testASR))
+        asrTestButton = NSButton(title: L10n.tr("settings.asr.test_connection"), target: self, action: #selector(testASR))
         asrTestButton.bezelStyle = .rounded
         asrTestButton.controlSize = .regular
-        asrTestButton.frame = NSRect(x: windowWidth - padding - 90, y: y, width: 90, height: 28)
+        asrTestButton.frame = NSRect(x: windowWidth - padding - 118, y: y, width: 118, height: 28)
         if let icon = NSImage(named: "TestIcon") {
             icon.size = NSSize(width: 14, height: 14)
             asrTestButton.image = icon
@@ -197,16 +247,16 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         }
         contentView.addSubview(asrTestButton)
 
-        let asrClearButton = NSButton(title: "清除", target: self, action: #selector(clearASR))
+        asrClearButton = NSButton(title: L10n.tr("common.clear_fields"), target: self, action: #selector(clearASR))
         asrClearButton.bezelStyle = .rounded
-        asrClearButton.frame = NSRect(x: windowWidth - padding - 90 - 60, y: y, width: 52, height: 28)
+        asrClearButton.frame = NSRect(x: windowWidth - padding - 118 - 8 - 72, y: y, width: 72, height: 28)
         contentView.addSubview(asrClearButton)
 
         asrStatusLabel = NSTextField(labelWithString: "")
         asrStatusLabel.font = NSFont.systemFont(ofSize: 11)
         asrStatusLabel.textColor = .secondaryLabelColor
         asrStatusLabel.lineBreakMode = .byTruncatingMiddle
-        asrStatusLabel.frame = NSRect(x: padding + 20, y: y + 4, width: 330, height: 18)
+        asrStatusLabel.frame = NSRect(x: padding + 20, y: y + 4, width: windowWidth - padding * 2 - 20 - 118 - 8 - 72 - 12, height: 18)
         contentView.addSubview(asrStatusLabel)
 
         asrStatusIndicator = NSImageView(frame: NSRect(x: padding, y: y + 4, width: 16, height: 16))
@@ -220,24 +270,29 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         y -= sectionGap + 4
 
         // ── LLM Section ──
-        y = layoutSectionHeader(in: contentView, y: y, title: "文本纠错 (LLM)", hint: "可选，用大模型修正语音转写中的谐音、术语等错误", iconName: "LLMIcon")
+        let llmHeader = layoutSectionHeader(in: contentView, y: y, title: L10n.tr("settings.llm.title"), hint: L10n.tr("settings.llm.hint"), iconName: "LLMIcon")
+        llmSectionTitleLabel = llmHeader.titleLabel
+        llmSectionHintLabel = llmHeader.hintLabel
+        y = llmHeader.nextY
 
         y -= 32
-        contentView.addSubview(makeLabel("API URL:", y: y))
+        llmURLLabel = makeLabel(L10n.tr("settings.asr.api_url"), y: y)
+        contentView.addSubview(llmURLLabel)
         llmURLField = makeTextField(placeholder: "https://api.openai.com/v1", y: y)
         contentView.addSubview(llmURLField)
 
         y -= 32
-        contentView.addSubview(makeLabel("API Key:", y: y))
+        llmKeyLabel = makeLabel(L10n.tr("settings.asr.api_key"), y: y)
+        contentView.addSubview(llmKeyLabel)
         let llmKeyFieldWidth = fieldWidth - 28
         llmKeyField = NSSecureTextField()
-        llmKeyField.placeholderString = "sk-..."
+        llmKeyField.placeholderString = L10n.tr("settings.llm.key_placeholder.default")
         llmKeyField.frame = NSRect(x: padding + labelWidth + 8, y: y, width: llmKeyFieldWidth, height: fieldHeight)
         llmKeyField.bezelStyle = .roundedBezel
         contentView.addSubview(llmKeyField)
 
         llmKeyPlainField = NSTextField()
-        llmKeyPlainField.placeholderString = "sk-..."
+        llmKeyPlainField.placeholderString = L10n.tr("settings.llm.key_placeholder.default")
         llmKeyPlainField.frame = NSRect(x: padding + labelWidth + 8, y: y, width: llmKeyFieldWidth, height: fieldHeight)
         llmKeyPlainField.bezelStyle = .roundedBezel
         llmKeyPlainField.isHidden = true
@@ -247,15 +302,16 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         contentView.addSubview(llmKeyEyeButton)
 
         y -= 32
-        contentView.addSubview(makeLabel("模型:", y: y))
+        llmModelLabel = makeLabel(L10n.tr("settings.asr.model"), y: y)
+        contentView.addSubview(llmModelLabel)
         llmModelField = makeTextField(placeholder: "gpt-4o-mini", y: y)
         contentView.addSubview(llmModelField)
 
         y -= 36
-        llmTestButton = NSButton(title: " 测试连接", target: self, action: #selector(testLLM))
+        llmTestButton = NSButton(title: L10n.tr("settings.asr.test_connection"), target: self, action: #selector(testLLM))
         llmTestButton.bezelStyle = .rounded
         llmTestButton.controlSize = .regular
-        llmTestButton.frame = NSRect(x: windowWidth - padding - 90, y: y, width: 90, height: 28)
+        llmTestButton.frame = NSRect(x: windowWidth - padding - 118, y: y, width: 118, height: 28)
         if let icon = NSImage(named: "TestIcon") {
             icon.size = NSSize(width: 14, height: 14)
             llmTestButton.image = icon
@@ -263,16 +319,16 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         }
         contentView.addSubview(llmTestButton)
 
-        let llmClearButton = NSButton(title: "清除", target: self, action: #selector(clearLLM))
+        llmClearButton = NSButton(title: L10n.tr("common.clear_fields"), target: self, action: #selector(clearLLM))
         llmClearButton.bezelStyle = .rounded
-        llmClearButton.frame = NSRect(x: windowWidth - padding - 90 - 60, y: y, width: 52, height: 28)
+        llmClearButton.frame = NSRect(x: windowWidth - padding - 118 - 8 - 72, y: y, width: 72, height: 28)
         contentView.addSubview(llmClearButton)
 
         llmStatusLabel = NSTextField(labelWithString: "")
         llmStatusLabel.font = NSFont.systemFont(ofSize: 11)
         llmStatusLabel.textColor = .secondaryLabelColor
         llmStatusLabel.lineBreakMode = .byTruncatingMiddle
-        llmStatusLabel.frame = NSRect(x: padding + 20, y: y + 4, width: 330, height: 18)
+        llmStatusLabel.frame = NSRect(x: padding + 20, y: y + 4, width: windowWidth - padding * 2 - 20 - 118 - 8 - 72 - 12, height: 18)
         contentView.addSubview(llmStatusLabel)
 
         llmStatusIndicator = NSImageView(frame: NSRect(x: padding, y: y + 4, width: 16, height: 16))
@@ -286,19 +342,22 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         y -= sectionGap + 4
 
         // ── Dictionary Section ──
-        y = layoutSectionHeader(in: contentView, y: y, title: "替换词典", hint: "添加语音识别常见错误词，配合 LLM 可根据上下文智能替换", iconName: "DictionaryIcon")
+        let dictHeader = layoutSectionHeader(in: contentView, y: y, title: L10n.tr("settings.dict.title"), hint: L10n.tr("settings.dict.hint"), iconName: "DictionaryIcon")
+        dictSectionTitleLabel = dictHeader.titleLabel
+        dictSectionHintLabel = dictHeader.hintLabel
+        y = dictHeader.nextY
 
         y -= 10
 
-        let addButton = NSButton(title: "添加", target: self, action: #selector(addDictEntry))
-        addButton.bezelStyle = .rounded
-        addButton.frame = NSRect(x: padding, y: y - 24, width: 52, height: 24)
-        contentView.addSubview(addButton)
+        dictAddButton = NSButton(title: L10n.tr("common.add"), target: self, action: #selector(addDictEntry))
+        dictAddButton.bezelStyle = .rounded
+        dictAddButton.frame = NSRect(x: padding, y: y - 24, width: 72, height: 24)
+        contentView.addSubview(dictAddButton)
 
-        let removeButton = NSButton(title: "删除", target: self, action: #selector(removeDictEntry))
-        removeButton.bezelStyle = .rounded
-        removeButton.frame = NSRect(x: padding + 56, y: y - 24, width: 52, height: 24)
-        contentView.addSubview(removeButton)
+        dictRemoveButton = NSButton(title: L10n.tr("common.delete"), target: self, action: #selector(removeDictEntry))
+        dictRemoveButton.bezelStyle = .rounded
+        dictRemoveButton.frame = NSRect(x: padding + 80, y: y - 24, width: 72, height: 24)
+        contentView.addSubview(dictRemoveButton)
 
         y -= 32
 
@@ -320,35 +379,35 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         dictTableView.usesAlternatingRowBackgroundColors = true
 
         let colWidth = (tableWidth - 4) / 2
-        let originalColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("original"))
-        originalColumn.title = "识别错误"
-        originalColumn.width = colWidth
-        originalColumn.isEditable = true
-        dictTableView.addTableColumn(originalColumn)
+        dictOriginalColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("original"))
+        dictOriginalColumn.title = L10n.tr("settings.dict.col.original")
+        dictOriginalColumn.width = colWidth
+        dictOriginalColumn.isEditable = true
+        dictTableView.addTableColumn(dictOriginalColumn)
 
-        let replacementColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("replacement"))
-        replacementColumn.title = "替换为"
-        replacementColumn.width = colWidth
-        replacementColumn.isEditable = true
-        dictTableView.addTableColumn(replacementColumn)
+        dictReplacementColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("replacement"))
+        dictReplacementColumn.title = L10n.tr("settings.dict.col.replacement")
+        dictReplacementColumn.width = colWidth
+        dictReplacementColumn.isEditable = true
+        dictTableView.addTableColumn(dictReplacementColumn)
 
         dictScrollView.documentView = dictTableView
         contentView.addSubview(dictScrollView)
 
         // ── Bottom Save Bar ──
         let bottomY: CGFloat = 16
-        saveButton = NSButton(title: "保存设置", target: self, action: #selector(saveSettings))
+        saveButton = NSButton(title: L10n.tr("settings.save_button"), target: self, action: #selector(saveSettings))
         saveButton.bezelStyle = .rounded
         saveButton.keyEquivalent = "\r"
         saveButton.controlSize = .large
-        saveButton.frame = NSRect(x: windowWidth - padding - 110, y: bottomY, width: 110, height: 34)
+        saveButton.frame = NSRect(x: windowWidth - padding - 136, y: bottomY, width: 136, height: 34)
         contentView.addSubview(saveButton)
 
         saveStatusLabel = NSTextField(labelWithString: "")
         saveStatusLabel.font = NSFont.systemFont(ofSize: 12)
         saveStatusLabel.textColor = .secondaryLabelColor
         saveStatusLabel.lineBreakMode = .byTruncatingMiddle
-        saveStatusLabel.frame = NSRect(x: padding, y: bottomY + 8, width: 300, height: 18)
+        saveStatusLabel.frame = NSRect(x: padding, y: bottomY + 8, width: windowWidth - padding * 2 - 148, height: 18)
         contentView.addSubview(saveStatusLabel)
 
         // Subtle grouped surfaces make the three independent configuration areas easier to scan.
@@ -361,7 +420,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     // MARK: - UI Helpers
 
-    private func layoutSectionHeader(in view: NSView, y: CGFloat, title: String, hint: String, iconName: String? = nil) -> CGFloat {
+    private func layoutSectionHeader(in view: NSView, y: CGFloat, title: String, hint: String, iconName: String? = nil) -> (nextY: CGFloat, titleLabel: NSTextField, hintLabel: NSTextField) {
         var curY = y
         var titleX = padding
 
@@ -376,7 +435,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = NSFont.systemFont(ofSize: 14, weight: .semibold)
-        titleLabel.frame = NSRect(x: titleX, y: curY, width: 400, height: 20)
+        titleLabel.frame = NSRect(x: titleX, y: curY, width: 420, height: 20)
         view.addSubview(titleLabel)
 
         curY -= 22
@@ -386,7 +445,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         hintLabel.frame = NSRect(x: titleX, y: curY, width: windowWidth - titleX - padding, height: 16)
         view.addSubview(hintLabel)
 
-        return curY
+        return (curY, titleLabel, hintLabel)
     }
 
     private func makeLabel(_ text: String, y: CGFloat) -> NSTextField {
@@ -407,7 +466,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     private func makeEyeButton(x: CGFloat, y: CGFloat, action: Selector) -> NSButton {
         let btn = NSButton()
-        btn.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "显示密钥")
+        btn.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L10n.tr("settings.key.show.accessibility"))
         btn.bezelStyle = .regularSquare
         btn.isBordered = false
         btn.imageScaling = .scaleProportionallyUpOrDown
@@ -452,12 +511,12 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             asrKeyPlainField.stringValue = asrKeyField.stringValue
             asrKeyField.isHidden = true
             asrKeyPlainField.isHidden = false
-            asrKeyEyeButton.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: "隐藏密钥")
+            asrKeyEyeButton.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: L10n.tr("settings.key.hide.accessibility"))
         } else {
             asrKeyField.stringValue = asrKeyPlainField.stringValue
             asrKeyPlainField.isHidden = true
             asrKeyField.isHidden = false
-            asrKeyEyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "显示密钥")
+            asrKeyEyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L10n.tr("settings.key.show.accessibility"))
         }
     }
 
@@ -467,18 +526,19 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             llmKeyPlainField.stringValue = llmKeyField.stringValue
             llmKeyField.isHidden = true
             llmKeyPlainField.isHidden = false
-            llmKeyEyeButton.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: "隐藏密钥")
+            llmKeyEyeButton.image = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: L10n.tr("settings.key.hide.accessibility"))
         } else {
             llmKeyField.stringValue = llmKeyPlainField.stringValue
             llmKeyPlainField.isHidden = true
             llmKeyField.isHidden = false
-            llmKeyEyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "显示密钥")
+            llmKeyEyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L10n.tr("settings.key.show.accessibility"))
         }
     }
 
     // MARK: - Load / Save
 
     private func loadSettings() {
+        syncInterfaceLanguageSelection()
         let defaults = UserDefaults.standard
         selectedRecordingTrigger = defaults.string(forKey: KeyMonitor.Trigger.preferenceKey)
             .flatMap(KeyMonitor.Trigger.init(rawValue:)) ?? .defaultTrigger
@@ -523,7 +583,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         asrKeyPlainField.stringValue = value
         asrKeyField.isHidden = false
         asrKeyPlainField.isHidden = true
-        asrKeyEyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "显示密钥")
+        asrKeyEyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L10n.tr("settings.key.show.accessibility"))
     }
 
     private func setLLMKeyValue(_ value: String) {
@@ -532,11 +592,91 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         llmKeyPlainField.stringValue = value
         llmKeyField.isHidden = false
         llmKeyPlainField.isHidden = true
-        llmKeyEyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "显示密钥")
+        llmKeyEyeButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: L10n.tr("settings.key.show.accessibility"))
     }
 
     func reloadSettings() {
         loadSettings()
+    }
+
+    func reloadLocalizedUI() {
+        window?.title = L10n.tr("settings.window.title")
+        headerTitleLabel?.stringValue = L10n.tr("settings.header.title")
+        headerSubtitleLabel?.stringValue = L10n.tr("settings.header.subtitle")
+        interfaceLanguageLabel?.stringValue = L10n.tr("settings.interface_language.label")
+        if let popup = interfaceLanguagePopup {
+            for (index, language) in AppInterfaceLanguage.allCases.enumerated() where index < popup.numberOfItems {
+                popup.item(at: index)?.title = language.displayName
+            }
+            syncInterfaceLanguageSelection()
+        }
+        triggerTitleLabel?.stringValue = L10n.tr("settings.trigger.title")
+        recordingTriggerCaptureButton?.title = isCapturingRecordingTrigger ? L10n.tr("common.cancel") : L10n.tr("settings.trigger.rebind")
+        recordingTriggerCaptureButton?.toolTip = L10n.tr("settings.trigger.rebind.tooltip")
+        recordingTriggerResetButton?.title = L10n.tr("settings.trigger.reset_fn")
+        triggerHintLabel?.stringValue = L10n.tr("settings.trigger.hint")
+        updateRecordingTriggerDisplay()
+
+        asrSectionTitleLabel?.stringValue = L10n.tr("settings.asr.title")
+        asrSectionHintLabel?.stringValue = L10n.tr("settings.asr.hint")
+        asrProviderLabel?.stringValue = L10n.tr("settings.asr.provider")
+        asrURLLabel?.stringValue = L10n.tr("settings.asr.api_url")
+        asrKeyLabel?.stringValue = L10n.tr("settings.asr.api_key")
+        asrModelLabel?.stringValue = L10n.tr("settings.asr.model")
+        asrTestButton?.title = L10n.tr("settings.asr.test_connection")
+        asrClearButton?.title = L10n.tr("common.clear_fields")
+        let selectedProviderIndex = asrProviderPopup?.indexOfSelectedItem ?? -1
+        if let popup = asrProviderPopup {
+            for (index, provider) in ASRProvider.allCases.enumerated() where index < popup.numberOfItems {
+                popup.item(at: index)?.title = provider.displayName
+            }
+            if selectedProviderIndex >= 0 && selectedProviderIndex < popup.numberOfItems {
+                popup.selectItem(at: selectedProviderIndex)
+            }
+        }
+        let selectedProvider = ASRProvider.allCases.indices.contains(selectedProviderIndex)
+            ? ASRProvider.allCases[selectedProviderIndex]
+            : .custom
+        updateASRKeyPlaceholder(for: selectedProvider)
+        asrKeyEyeButton?.image = NSImage(
+            systemSymbolName: asrKeyVisible ? "eye.slash" : "eye",
+            accessibilityDescription: L10n.tr(asrKeyVisible ? "settings.key.hide.accessibility" : "settings.key.show.accessibility")
+        )
+
+        llmSectionTitleLabel?.stringValue = L10n.tr("settings.llm.title")
+        llmSectionHintLabel?.stringValue = L10n.tr("settings.llm.hint")
+        llmURLLabel?.stringValue = L10n.tr("settings.asr.api_url")
+        llmKeyLabel?.stringValue = L10n.tr("settings.asr.api_key")
+        llmModelLabel?.stringValue = L10n.tr("settings.asr.model")
+        llmTestButton?.title = L10n.tr("settings.asr.test_connection")
+        llmClearButton?.title = L10n.tr("common.clear_fields")
+        updateLLMKeyPlaceholder(for: llmURLField?.stringValue ?? "")
+        llmKeyEyeButton?.image = NSImage(
+            systemSymbolName: llmKeyVisible ? "eye.slash" : "eye",
+            accessibilityDescription: L10n.tr(llmKeyVisible ? "settings.key.hide.accessibility" : "settings.key.show.accessibility")
+        )
+
+        dictSectionTitleLabel?.stringValue = L10n.tr("settings.dict.title")
+        dictSectionHintLabel?.stringValue = L10n.tr("settings.dict.hint")
+        dictAddButton?.title = L10n.tr("common.add")
+        dictRemoveButton?.title = L10n.tr("common.delete")
+        dictOriginalColumn?.title = L10n.tr("settings.dict.col.original")
+        dictReplacementColumn?.title = L10n.tr("settings.dict.col.replacement")
+        saveButton?.title = L10n.tr("settings.save_button")
+        dictTableView?.headerView?.needsDisplay = true
+    }
+
+    private func syncInterfaceLanguageSelection() {
+        let selected = AppLocalization.shared.selectedLanguage
+        if let index = AppInterfaceLanguage.allCases.firstIndex(of: selected) {
+            interfaceLanguagePopup?.selectItem(at: index)
+        }
+    }
+
+    @objc private func interfaceLanguageChanged() {
+        guard let index = interfaceLanguagePopup?.indexOfSelectedItem,
+              AppInterfaceLanguage.allCases.indices.contains(index) else { return }
+        AppLocalization.shared.selectedLanguage = AppInterfaceLanguage.allCases[index]
     }
 
     @objc private func saveSettings() {
@@ -548,7 +688,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         if !asrURL.isEmpty {
             guard APIEndpointPolicy.isAllowed(asrURL) else {
                 saveStatusLabel.textColor = .systemRed
-                saveStatusLabel.stringValue = "✗ ASR URL 需使用 HTTPS；本机或内网可用 HTTP"
+                saveStatusLabel.stringValue = L10n.tr("settings.status.asr_url_invalid")
                 saveStatusLabel.toolTip = saveStatusLabel.stringValue
                 return
             }
@@ -559,7 +699,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         if !llmURL.isEmpty {
             guard APIEndpointPolicy.isAllowed(llmURL) else {
                 saveStatusLabel.textColor = .systemRed
-                saveStatusLabel.stringValue = "✗ LLM URL 需使用 HTTPS；本机或内网可用 HTTP"
+                saveStatusLabel.stringValue = L10n.tr("settings.status.llm_url_invalid")
                 saveStatusLabel.toolTip = saveStatusLabel.stringValue
                 return
             }
@@ -575,7 +715,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             }
             if let message = ReplacementRulePolicy.validationMessage(original: original, replacement: replacement) {
                 saveStatusLabel.textColor = .systemRed
-                saveStatusLabel.stringValue = "✗ 词典规则无效：\(message)"
+                saveStatusLabel.stringValue = L10n.fmt("settings.status.dict_rule_invalid", message)
                 saveStatusLabel.toolTip = saveStatusLabel.stringValue
                 return
             }
@@ -619,7 +759,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         onRecordingTriggerChanged?(selectedRecordingTrigger)
 
         saveStatusLabel.textColor = .systemGreen
-        saveStatusLabel.stringValue = "✓ 设置已保存 · 触发键：\(selectedRecordingTrigger.displayName)"
+        saveStatusLabel.stringValue = L10n.fmt("settings.status.saved", selectedRecordingTrigger.displayName)
         saveStatusLabel.toolTip = nil
         let clearItem = DispatchWorkItem { [weak self] in
             self?.saveStatusLabel.stringValue = ""
@@ -644,7 +784,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         asrStatusLabel.stringValue = ""
         asrStatusIndicator.isHidden = true
         saveStatusLabel.textColor = .secondaryLabelColor
-        saveStatusLabel.stringValue = "ASR 配置已清空，保存后生效"
+        saveStatusLabel.stringValue = L10n.tr("settings.status.asr_cleared")
     }
 
     @objc private func asrProviderChanged() {
@@ -665,11 +805,11 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         let placeholder: String
         switch provider {
         case .cohereTranscribe:
-            placeholder = "可留空（本机 Cohere Transcribe 无需 Key）"
+            placeholder = L10n.tr("settings.asr.key_placeholder.cohere")
         case .senseVoice:
-            placeholder = "可留空（SenseVoice 默认无需 Key）"
+            placeholder = L10n.tr("settings.asr.key_placeholder.sensevoice")
         default:
-            placeholder = "your-api-key"
+            placeholder = L10n.tr("settings.asr.key_placeholder.default")
         }
         asrKeyField.placeholderString = placeholder
         asrKeyPlainField.placeholderString = placeholder
@@ -686,13 +826,13 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         llmStatusLabel.stringValue = ""
         llmStatusIndicator.isHidden = true
         saveStatusLabel.textColor = .secondaryLabelColor
-        saveStatusLabel.stringValue = "LLM 配置已清空，保存后生效"
+        saveStatusLabel.stringValue = L10n.tr("settings.status.llm_cleared")
     }
 
     private func updateLLMKeyPlaceholder(for baseURL: String) {
         let placeholder = LLMConfig.allowsEmptyAPIKey(for: baseURL)
-            ? "可留空（本机模型无需 Key）"
-            : "sk-..."
+            ? L10n.tr("settings.llm.key_placeholder.local")
+            : L10n.tr("settings.llm.key_placeholder.default")
         llmKeyField.placeholderString = placeholder
         llmKeyPlainField.placeholderString = placeholder
     }
@@ -703,17 +843,17 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         if isCapturingRecordingTrigger {
             stopRecordingTriggerCapture()
             saveStatusLabel.textColor = .secondaryLabelColor
-            saveStatusLabel.stringValue = "已取消重新绑定"
+            saveStatusLabel.stringValue = L10n.tr("settings.status.rebind_cancelled")
             return
         }
 
         isCapturingRecordingTrigger = true
         onRecordingTriggerCaptureChanged?(true)
-        recordingTriggerCaptureButton.title = "取消"
+        recordingTriggerCaptureButton.title = L10n.tr("common.cancel")
         recordingTriggerResetButton.isEnabled = false
         saveButton.isEnabled = false
         saveStatusLabel.textColor = .secondaryLabelColor
-        saveStatusLabel.stringValue = "请按下要用于录音的单个按键"
+        saveStatusLabel.stringValue = L10n.tr("settings.status.press_key_prompt")
 
         recordingTriggerCaptureMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.flagsChanged, .keyDown]
@@ -725,7 +865,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             self.updateRecordingTriggerDisplay()
             self.stopRecordingTriggerCapture()
             self.saveStatusLabel.textColor = .secondaryLabelColor
-            self.saveStatusLabel.stringValue = "触发键已更新，点击“保存设置”后生效"
+            self.saveStatusLabel.stringValue = L10n.tr("settings.status.trigger_updated")
             return nil
         }
     }
@@ -734,7 +874,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         selectedRecordingTrigger = .defaultTrigger
         updateRecordingTriggerDisplay()
         saveStatusLabel.textColor = .secondaryLabelColor
-        saveStatusLabel.stringValue = "已恢复为 Fn，点击“保存设置”后生效"
+        saveStatusLabel.stringValue = L10n.tr("settings.status.trigger_reset_fn")
     }
 
     private func updateRecordingTriggerDisplay() {
@@ -748,7 +888,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         }
         isCapturingRecordingTrigger = false
         onRecordingTriggerCaptureChanged?(false)
-        recordingTriggerCaptureButton?.title = "重新绑定"
+        recordingTriggerCaptureButton?.title = L10n.tr("settings.trigger.rebind")
         recordingTriggerCaptureButton?.isEnabled = true
         recordingTriggerResetButton?.isEnabled = true
         saveButton?.isEnabled = true
@@ -828,15 +968,15 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
               !config.model.isEmpty,
               config.provider.allowsEmptyAPIKey || !config.apiKey.isEmpty else {
             asrStatusLabel.textColor = .systemOrange
-            asrStatusLabel.stringValue = config.provider.allowsEmptyAPIKey ? "请填写 ASR URL 和模型" : "请填写所有 ASR 字段"
+            asrStatusLabel.stringValue = config.provider.allowsEmptyAPIKey ? L10n.tr("settings.test.asr_missing_no_key") : L10n.tr("settings.test.asr_missing_all")
             asrStatusLabel.toolTip = asrStatusLabel.stringValue
             asrStatusIndicator.isHidden = true
             return
         }
         guard APIEndpointPolicy.isAllowed(config.baseURL) else {
             asrStatusLabel.textColor = .systemRed
-            asrStatusLabel.stringValue = "API URL 无效或不安全"
-            asrStatusLabel.toolTip = "请使用 HTTPS；本机或内网模型可使用 HTTP"
+            asrStatusLabel.stringValue = L10n.tr("settings.test.invalid_url")
+            asrStatusLabel.toolTip = L10n.tr("settings.test.invalid_url.tooltip")
             asrStatusIndicator.image = NSImage(named: "ErrorIndicator")
             asrStatusIndicator.isHidden = false
             return
@@ -844,7 +984,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
         asrTestTask?.cancel()
         asrStatusLabel.textColor = .secondaryLabelColor
-        asrStatusLabel.stringValue = "测试中…"
+        asrStatusLabel.stringValue = L10n.tr("settings.test.testing")
         asrStatusIndicator.image = NSImage(named: "ProcessingIndicator")
         asrStatusIndicator.isHidden = false
         asrTestButton.isEnabled = false
@@ -882,15 +1022,15 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         let allowsEmptyKey = LLMConfig.allowsEmptyAPIKey(for: config.baseURL)
         guard !config.baseURL.isEmpty, !config.model.isEmpty, allowsEmptyKey || !config.apiKey.isEmpty else {
             llmStatusLabel.textColor = .systemOrange
-            llmStatusLabel.stringValue = allowsEmptyKey ? "请填写 LLM URL 和模型" : "请填写所有 LLM 字段"
+            llmStatusLabel.stringValue = allowsEmptyKey ? L10n.tr("settings.test.llm_missing_no_key") : L10n.tr("settings.test.llm_missing_all")
             llmStatusLabel.toolTip = llmStatusLabel.stringValue
             llmStatusIndicator.isHidden = true
             return
         }
         guard APIEndpointPolicy.isAllowed(config.baseURL) else {
             llmStatusLabel.textColor = .systemRed
-            llmStatusLabel.stringValue = "API URL 无效或不安全"
-            llmStatusLabel.toolTip = "请使用 HTTPS；本机或内网模型可使用 HTTP"
+            llmStatusLabel.stringValue = L10n.tr("settings.test.invalid_url")
+            llmStatusLabel.toolTip = L10n.tr("settings.test.invalid_url.tooltip")
             llmStatusIndicator.image = NSImage(named: "ErrorIndicator")
             llmStatusIndicator.isHidden = false
             return
@@ -898,7 +1038,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
         llmTestTask?.cancel()
         llmStatusLabel.textColor = .secondaryLabelColor
-        llmStatusLabel.stringValue = "测试中…"
+        llmStatusLabel.stringValue = L10n.tr("settings.test.testing")
         llmStatusIndicator.image = NSImage(named: "ProcessingIndicator")
         llmStatusIndicator.isHidden = false
         llmTestButton.isEnabled = false

@@ -1097,4 +1097,79 @@ final class VoiceInputCoreTests: XCTestCase {
         XCTAssertNil(pasteboard.string(forType: .string))
         XCTAssertTrue((pasteboard.pasteboardItems ?? []).isEmpty)
     }
+
+    func testResolveLanguageCodeFollowsSystemAndFallsBackToEnglish() {
+        XCTAssertEqual(resolveLanguageCode(for: .system, preferredLanguages: ["zh-Hans-CN"]), "zh-Hans")
+        XCTAssertEqual(resolveLanguageCode(for: .system, preferredLanguages: ["ja-JP"]), "ja")
+        XCTAssertEqual(resolveLanguageCode(for: .system, preferredLanguages: ["ko-KR"]), "ko")
+        XCTAssertEqual(resolveLanguageCode(for: .system, preferredLanguages: ["en-US"]), "en")
+        XCTAssertEqual(resolveLanguageCode(for: .system, preferredLanguages: ["fr-FR"]), "en")
+        XCTAssertEqual(resolveLanguageCode(for: .system, preferredLanguages: []), "en")
+
+        XCTAssertEqual(resolveLanguageCode(for: .english, preferredLanguages: ["zh-Hans-CN"]), "en")
+        XCTAssertEqual(resolveLanguageCode(for: .simplifiedChinese, preferredLanguages: ["en-US"]), "zh-Hans")
+        XCTAssertEqual(resolveLanguageCode(for: .japanese, preferredLanguages: ["en-US"]), "ja")
+        XCTAssertEqual(resolveLanguageCode(for: .korean, preferredLanguages: ["en-US"]), "ko")
+    }
+
+    func testAppLocalizationLoadsAllFourLanguageBundlesAndSwitchesAtRuntime() throws {
+        let suiteName = "VoiceInputTests.Localization.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let localization = AppLocalization(defaults: defaults, bundle: .main)
+        XCTAssertEqual(localization.selectedLanguage, .system)
+
+        XCTAssertEqual(localization.string("settings.window.title", languageCode: "en"), "LocalVox Settings")
+        XCTAssertEqual(localization.string("settings.window.title", languageCode: "zh-Hans"), "LocalVox 设置")
+        XCTAssertEqual(localization.string("settings.window.title", languageCode: "ja"), "LocalVox 設定")
+        XCTAssertEqual(localization.string("settings.window.title", languageCode: "ko"), "LocalVox 설정")
+
+        let notificationExpectation = expectation(forNotification: .appInterfaceLanguageDidChange, object: localization)
+        localization.selectedLanguage = .japanese
+        wait(for: [notificationExpectation], timeout: 1.0)
+
+        XCTAssertEqual(defaults.string(forKey: AppInterfaceLanguage.preferenceKey), AppInterfaceLanguage.japanese.rawValue)
+        XCTAssertEqual(localization.string("settings.window.title"), "LocalVox 設定")
+    }
+
+    func testLocalizedStringsKeyParityAndFormatSpecifiers() throws {
+        let codes = ["en", "zh-Hans", "ja", "ko"]
+        let regex = try NSRegularExpression(pattern: #"%(?:\d+\$)?(?:ld|lld|@|d|f|s)"#)
+
+        func normalizedSpecifiers(in text: String) -> [String] {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            return regex.matches(in: text, range: range).compactMap { match -> String? in
+                guard let swiftRange = Range(match.range, in: text) else { return nil }
+                return String(text[swiftRange]).replacingOccurrences(
+                    of: #"%\d+\$"#,
+                    with: "%",
+                    options: .regularExpression
+                )
+            }.sorted()
+        }
+
+        for tableName in ["Localizable", "InfoPlist"] {
+            var loadedTables: [String: [String: String]] = [:]
+            for code in codes {
+                let path = try XCTUnwrap(Bundle.main.path(forResource: tableName, ofType: "strings", inDirectory: nil, forLocalization: code))
+                let rawDict = try XCTUnwrap(NSDictionary(contentsOfFile: path) as? [String: String])
+                loadedTables[code] = rawDict
+            }
+
+            let reference = try XCTUnwrap(loadedTables["en"])
+            XCTAssertFalse(reference.isEmpty, "\(tableName).strings should not be empty")
+            for code in codes {
+                let table = try XCTUnwrap(loadedTables[code])
+                XCTAssertEqual(Set(table.keys), Set(reference.keys), "\(tableName).strings key mismatch for \(code)")
+                for (key, value) in table {
+                    XCTAssertFalse(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty value for \(key) in \(code)/\(tableName)")
+                    let expectedSpecs = normalizedSpecifiers(in: reference[key] ?? "")
+                    let actualSpecs = normalizedSpecifiers(in: value)
+                    XCTAssertEqual(actualSpecs, expectedSpecs, "Specifier mismatch for \(key) in \(code)/\(tableName)")
+                }
+            }
+        }
+    }
 }

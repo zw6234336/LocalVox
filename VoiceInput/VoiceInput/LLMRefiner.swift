@@ -73,7 +73,7 @@ enum LLMConfigError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .keychainSaveFailed:
-            return "LLM API Key 保存到钥匙串失败"
+            return L10n.tr("llm.error.keychain_save_failed")
         }
     }
 }
@@ -494,7 +494,7 @@ final class LLMRefiner {
         guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LLMError.invalidResponse
         }
-        return "连接正常"
+        return L10n.tr("llm.test.ok")
     }
 
     enum LLMError: LocalizedError {
@@ -516,9 +516,9 @@ final class LLMRefiner {
                         return "HTTP \(code): \(message)"
                     }
                 }
-                return body.isEmpty ? "HTTP 错误 \(code)" : "HTTP \(code): \(body.prefix(150))"
-            case .invalidResponse: return "响应格式无效"
-            case .unsafeOutput: return "LLM 返回内容变化过大"
+                return body.isEmpty ? L10n.fmt("llm.error.http_code", code) : "HTTP \(code): \(body.prefix(150))"
+            case .invalidResponse: return L10n.tr("llm.error.invalid_response")
+            case .unsafeOutput: return L10n.tr("llm.error.unsafe_output")
             }
         }
     }

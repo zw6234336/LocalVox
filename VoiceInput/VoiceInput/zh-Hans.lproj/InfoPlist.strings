@@ -1,0 +1,6 @@
+/* Generated localization strings - do not leave keys mismatched across languages */
+
+"CFBundleDisplayName" = "LocalVox";
+"CFBundleName" = "LocalVox";
+"NSMicrophoneUsageDescription" = "LocalVox 需要麦克风权限，以便录制语音进行本机转写。";
+"NSSpeechRecognitionUsageDescription" = "LocalVox 需要语音识别权限，以在本地将语音转换为文字。";
