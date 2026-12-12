@@ -1,0 +1,516 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* VoiceInputApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000001 /* VoiceInputApp.swift */; };
+		A10000010000000000000002 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000002 /* AppDelegate.swift */; };
+		A10000010000000000000003 /* KeyMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000003 /* KeyMonitor.swift */; };
+		A10000010000000000000004 /* AudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000004 /* AudioEngine.swift */; };
+		A10000010000000000000005 /* SpeechRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000005 /* SpeechRecognizer.swift */; };
+		A10000010000000000000006 /* FloatingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000006 /* FloatingPanel.swift */; };
+		A10000010000000000000007 /* TextInjector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000007 /* TextInjector.swift */; };
+		A10000010000000000000008 /* LLMRefiner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000008 /* LLMRefiner.swift */; };
+		A10000010000000000000009 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000009 /* SettingsWindowController.swift */; };
+		A1000001000000000000000A /* ASRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000C /* ASRService.swift */; };
+		A1000001000000000000000B /* ReplacementDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000D /* ReplacementDictionary.swift */; };
+		A1000001000000000000000C /* KeychainHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000E /* KeychainHelper.swift */; };
+		A1000001000000000000000D /* AudioCacheManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000001000000000000000F /* AudioCacheManager.swift */; };
+		A1000001000000000000000E /* TranscriptionHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000010 /* TranscriptionHistory.swift */; };
+		A1000001000000000000000F /* HistoryWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000011 /* HistoryWindowController.swift */; };
+		A10000010000000000000011 /* WritingProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000013 /* WritingProfile.swift */; };
+		A10000010000000000000012 /* TextDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000014 /* TextDiff.swift */; };
+		A10000010000000000000013 /* ContextPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000015 /* ContextPrivacy.swift */; };
+		A10000010000000000000014 /* VoiceSnippetStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000016 /* VoiceSnippetStore.swift */; };
+		A10000010000000000000015 /* SnippetWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000017 /* SnippetWindowController.swift */; };
+		A10000010000000000000016 /* CorrectionLearningStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000018 /* CorrectionLearningStore.swift */; };
+		A10000010000000000000017 /* LearningWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000019 /* LearningWindowController.swift */; };
+		A10000010000000000000018 /* SelectionTransform.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000020 /* SelectionTransform.swift */; };
+		A10000010000000000000010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000010000000000000012 /* Assets.xcassets */; };
+		B10000010000000000000001 /* VoiceInputCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000010000000000000001 /* VoiceInputCoreTests.swift */; };
+		B10000010000000000000002 /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000010000000000000003 /* XCTest.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B90000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A90000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A60000010000000000000001;
+			remoteInfo = VoiceInput;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A20000010000000000000001 /* VoiceInputApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInputApp.swift; sourceTree = "<group>"; };
+		A20000010000000000000002 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		A20000010000000000000003 /* KeyMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyMonitor.swift; sourceTree = "<group>"; };
+		A20000010000000000000004 /* AudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEngine.swift; sourceTree = "<group>"; };
+		A20000010000000000000005 /* SpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizer.swift; sourceTree = "<group>"; };
+		A20000010000000000000006 /* FloatingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingPanel.swift; sourceTree = "<group>"; };
+		A20000010000000000000007 /* TextInjector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextInjector.swift; sourceTree = "<group>"; };
+		A20000010000000000000008 /* LLMRefiner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMRefiner.swift; sourceTree = "<group>"; };
+		A20000010000000000000009 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
+		A2000001000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A2000001000000000000000B /* VoiceInput.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VoiceInput.entitlements; sourceTree = "<group>"; };
+		A2000001000000000000000C /* ASRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASRService.swift; sourceTree = "<group>"; };
+		A2000001000000000000000D /* ReplacementDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplacementDictionary.swift; sourceTree = "<group>"; };
+		A2000001000000000000000E /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
+		A2000001000000000000000F /* AudioCacheManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCacheManager.swift; sourceTree = "<group>"; };
+		A20000010000000000000010 /* TranscriptionHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptionHistory.swift; sourceTree = "<group>"; };
+		A20000010000000000000011 /* HistoryWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryWindowController.swift; sourceTree = "<group>"; };
+		A20000010000000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A20000010000000000000013 /* WritingProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WritingProfile.swift; sourceTree = "<group>"; };
+		A20000010000000000000014 /* TextDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextDiff.swift; sourceTree = "<group>"; };
+		A20000010000000000000015 /* ContextPrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextPrivacy.swift; sourceTree = "<group>"; };
+		A20000010000000000000016 /* VoiceSnippetStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSnippetStore.swift; sourceTree = "<group>"; };
+		A20000010000000000000017 /* SnippetWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetWindowController.swift; sourceTree = "<group>"; };
+		A20000010000000000000018 /* CorrectionLearningStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CorrectionLearningStore.swift; sourceTree = "<group>"; };
+		A20000010000000000000019 /* LearningWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningWindowController.swift; sourceTree = "<group>"; };
+		A20000010000000000000020 /* SelectionTransform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionTransform.swift; sourceTree = "<group>"; };
+		A3000001000000000000000A /* VoiceInput.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VoiceInput.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000010000000000000001 /* VoiceInputCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceInputCoreTests.swift; sourceTree = "<group>"; };
+		B20000010000000000000002 /* VoiceInputTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VoiceInputTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000010000000000000003 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A40000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B40000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000010000000000000002 /* XCTest.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7239C94B3024B95600D97762 /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				B20000010000000000000003 /* XCTest.framework */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
+		A50000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				A50000010000000000000002 /* VoiceInput */,
+				B50000010000000000000001 /* VoiceInputTests */,
+				A50000010000000000000003 /* Products */,
+				7239C94B3024B95600D97762 /* Recovered References */,
+			);
+			sourceTree = "<group>";
+		};
+		A50000010000000000000002 /* VoiceInput */ = {
+			isa = PBXGroup;
+			children = (
+				A20000010000000000000001 /* VoiceInputApp.swift */,
+				A20000010000000000000002 /* AppDelegate.swift */,
+				A20000010000000000000003 /* KeyMonitor.swift */,
+				A20000010000000000000004 /* AudioEngine.swift */,
+				A20000010000000000000005 /* SpeechRecognizer.swift */,
+				A20000010000000000000006 /* FloatingPanel.swift */,
+				A20000010000000000000007 /* TextInjector.swift */,
+				A20000010000000000000008 /* LLMRefiner.swift */,
+				A20000010000000000000009 /* SettingsWindowController.swift */,
+				A2000001000000000000000C /* ASRService.swift */,
+				A2000001000000000000000D /* ReplacementDictionary.swift */,
+				A2000001000000000000000E /* KeychainHelper.swift */,
+				A2000001000000000000000F /* AudioCacheManager.swift */,
+				A20000010000000000000010 /* TranscriptionHistory.swift */,
+				A20000010000000000000011 /* HistoryWindowController.swift */,
+				A20000010000000000000013 /* WritingProfile.swift */,
+				A20000010000000000000014 /* TextDiff.swift */,
+				A20000010000000000000015 /* ContextPrivacy.swift */,
+				A20000010000000000000016 /* VoiceSnippetStore.swift */,
+				A20000010000000000000017 /* SnippetWindowController.swift */,
+				A20000010000000000000018 /* CorrectionLearningStore.swift */,
+				A20000010000000000000019 /* LearningWindowController.swift */,
+				A20000010000000000000020 /* SelectionTransform.swift */,
+				A20000010000000000000012 /* Assets.xcassets */,
+				A2000001000000000000000A /* Info.plist */,
+				A2000001000000000000000B /* VoiceInput.entitlements */,
+			);
+			path = VoiceInput;
+			sourceTree = "<group>";
+		};
+		A50000010000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A3000001000000000000000A /* VoiceInput.app */,
+				B20000010000000000000002 /* VoiceInputTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B50000010000000000000001 /* VoiceInputTests */ = {
+			isa = PBXGroup;
+			children = (
+				B20000010000000000000001 /* VoiceInputCoreTests.swift */,
+			);
+			path = VoiceInputTests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A60000010000000000000001 /* VoiceInput */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A80000010000000000000001 /* Build configuration list for PBXNativeTarget "VoiceInput" */;
+			buildPhases = (
+				A70000010000000000000001 /* Sources */,
+				A40000010000000000000001 /* Frameworks */,
+				A70000010000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VoiceInput;
+			productName = VoiceInput;
+			productReference = A3000001000000000000000A /* VoiceInput.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B60000010000000000000001 /* VoiceInputTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B80000010000000000000001 /* Build configuration list for PBXNativeTarget "VoiceInputTests" */;
+			buildPhases = (
+				B70000010000000000000001 /* Sources */,
+				B40000010000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B90000010000000000000002 /* PBXTargetDependency */,
+			);
+			name = VoiceInputTests;
+			productName = VoiceInputTests;
+			productReference = B20000010000000000000002 /* VoiceInputTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A90000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 2620;
+			};
+			buildConfigurationList = A80000010000000000000002 /* Build configuration list for PBXProject "VoiceInput" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A50000010000000000000001;
+			productRefGroup = A50000010000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A60000010000000000000001 /* VoiceInput */,
+				B60000010000000000000001 /* VoiceInputTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A70000010000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000010 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A70000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* VoiceInputApp.swift in Sources */,
+				A10000010000000000000002 /* AppDelegate.swift in Sources */,
+				A10000010000000000000003 /* KeyMonitor.swift in Sources */,
+				A10000010000000000000004 /* AudioEngine.swift in Sources */,
+				A10000010000000000000005 /* SpeechRecognizer.swift in Sources */,
+				A10000010000000000000006 /* FloatingPanel.swift in Sources */,
+				A10000010000000000000007 /* TextInjector.swift in Sources */,
+				A10000010000000000000008 /* LLMRefiner.swift in Sources */,
+				A10000010000000000000009 /* SettingsWindowController.swift in Sources */,
+				A1000001000000000000000A /* ASRService.swift in Sources */,
+				A1000001000000000000000B /* ReplacementDictionary.swift in Sources */,
+				A1000001000000000000000C /* KeychainHelper.swift in Sources */,
+				A1000001000000000000000D /* AudioCacheManager.swift in Sources */,
+				A1000001000000000000000E /* TranscriptionHistory.swift in Sources */,
+				A1000001000000000000000F /* HistoryWindowController.swift in Sources */,
+				A10000010000000000000011 /* WritingProfile.swift in Sources */,
+				A10000010000000000000012 /* TextDiff.swift in Sources */,
+				A10000010000000000000013 /* ContextPrivacy.swift in Sources */,
+				A10000010000000000000014 /* VoiceSnippetStore.swift in Sources */,
+				A10000010000000000000015 /* SnippetWindowController.swift in Sources */,
+				A10000010000000000000016 /* CorrectionLearningStore.swift in Sources */,
+				A10000010000000000000017 /* LearningWindowController.swift in Sources */,
+				A10000010000000000000018 /* SelectionTransform.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B70000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000010000000000000001 /* VoiceInputCoreTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B90000010000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A60000010000000000000001 /* VoiceInput */;
+			targetProxy = B90000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		AA0000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		AA0000010000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		AB0000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = VoiceInput/VoiceInput.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				INFOPLIST_FILE = VoiceInput/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangwei.VoiceInput;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		AB0000010000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = VoiceInput/VoiceInput.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				INFOPLIST_FILE = VoiceInput/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangwei.VoiceInput;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		BB0000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangwei.VoiceInputTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VoiceInput.app/Contents/MacOS/VoiceInput";
+				TEST_TARGET_NAME = VoiceInput;
+			};
+			name = Debug;
+		};
+		BB0000010000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.zhangwei.VoiceInputTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VoiceInput.app/Contents/MacOS/VoiceInput";
+				TEST_TARGET_NAME = VoiceInput;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A80000010000000000000001 /* Build configuration list for PBXNativeTarget "VoiceInput" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AB0000010000000000000001 /* Debug */,
+				AB0000010000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A80000010000000000000002 /* Build configuration list for PBXProject "VoiceInput" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000010000000000000001 /* Debug */,
+				AA0000010000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B80000010000000000000001 /* Build configuration list for PBXNativeTarget "VoiceInputTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB0000010000000000000001 /* Debug */,
+				BB0000010000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A90000010000000000000001 /* Project object */;
+}

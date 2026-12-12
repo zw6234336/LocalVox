@@ -1,0 +1,32 @@
+name: macOS CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run tests
+        run: >-
+          xcodebuild
+          -project VoiceInput/VoiceInput.xcodeproj
+          -scheme VoiceInput
+          -configuration Debug
+          -destination 'platform=macOS'
+          CODE_SIGNING_ALLOWED=NO
+          test
+
+      - name: Static analysis
+        run: >-
+          xcodebuild
+          -project VoiceInput/VoiceInput.xcodeproj
+          -scheme VoiceInput
+          -configuration Debug
+          -destination 'platform=macOS'
+          CODE_SIGNING_ALLOWED=NO
+          analyze

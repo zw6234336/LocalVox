@@ -1,0 +1,13 @@
+<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Processing spinner -->
+  <circle cx="16" cy="16" r="10" stroke="currentColor" stroke-width="3" fill="none" opacity="0.2"/>
+  <path d="M 16 6 A 10 10 0 0 1 26 16" stroke="currentColor" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.8">
+    <animateTransform
+      attributeName="transform"
+      type="rotate"
+      from="0 16 16"
+      to="360 16 16"
+      dur="1s"
+      repeatCount="indefinite"/>
+  </path>
+</svg>

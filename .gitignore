@@ -1,0 +1,24 @@
+# Xcode build artifacts
+build/
+DerivedData/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# OS files
+.DS_Store
+*.swp
+*~
+
+# Swift Package Manager
+.build/
+Packages/
+Package.resolved
+
+# Local Python environments
+Deployment/**/.venv/
+**/__pycache__/
+
+# Local state & release archives
+*.xcuserstate
+dist/

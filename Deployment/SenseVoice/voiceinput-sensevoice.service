@@ -1,0 +1,16 @@
+[Unit]
+Description=VoiceInput SenseVoice OpenAI-compatible ASR service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/voiceinput-sensevoice
+ExecStart=%h/voiceinput-sensevoice/run-sensevoice.sh
+Restart=on-failure
+RestartSec=5
+Environment=SENSEVOICE_HOST=0.0.0.0
+Environment=SENSEVOICE_PORT=8000
+
+[Install]
+WantedBy=default.target
