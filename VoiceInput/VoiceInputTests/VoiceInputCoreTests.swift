@@ -1191,4 +1191,50 @@ final class VoiceInputCoreTests: XCTestCase {
         }
         controller.close()
     }
+
+    @MainActor
+    func testFloatingPanelModesMetadataAndMotionTransitions() {
+        let panel = FloatingPanel()
+        var metadata = FloatingHUDMetadata(
+            targetAppName: "Cursor",
+            engineBadge: L10n.fmt("floating.engine.local_prefix", "Cohere"),
+            isLocalPrivate: true,
+            languageLabel: "简体中文",
+            styleLabel: WritingCleanupLevel.natural.displayName,
+            isHandsFreeLocked: false,
+            elapsedClock: "00:05",
+            characterCount: 0,
+            elapsedSeconds: nil,
+            usesAIStage: true
+        )
+
+        panel.update(metadata: metadata)
+        panel.setMode(.recording)
+        panel.update(level: 0.72)
+
+        metadata.isHandsFreeLocked = true
+        panel.update(metadata: metadata)
+        panel.triggerHandsFreeLockPulse()
+
+        panel.setMode(.finalizing)
+        panel.update(text: "测试语音识别中")
+
+        metadata.characterCount = 42
+        panel.update(metadata: metadata)
+        panel.setMode(.refining)
+
+        metadata.elapsedSeconds = 0.6
+        panel.update(metadata: metadata)
+        panel.setMode(.delivered)
+
+        panel.setMode(.result)
+        panel.setMode(.notice)
+        panel.updateStatus("LocalVox")
+        panel.update(text: "Ready")
+        panel.reloadLocalizedUI()
+
+        panel.hide(style: .delivered)
+        panel.hide(style: .cancelled)
+        panel.hide(style: .standard)
+    }
 }

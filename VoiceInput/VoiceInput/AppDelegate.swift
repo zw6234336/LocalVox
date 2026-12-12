@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pipelineStageDurations: [String: Int] = [:]
 
     private var statusToastTask: Task<Void, Never>?
+    private var deliveryDismissTask: Task<Void, Never>?
     private lazy var statusMenu: NSMenu = {
         let menu = NSMenu()
         menu.delegate = self
@@ -982,8 +983,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async {
                 guard let self, self.state == .recording else { return }
                 logger.info("[RECORDING_CANCELLED_BY_ESC]")
-                self.resetSession()
-                self.showRetryStatus(L10n.tr("status.recording.cancelled"))
+                self.resetSession(dismissStyle: .cancelled)
             }
         }
 
@@ -1032,6 +1032,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .lockHandsFree:
             sessionLockedHandsFree = true
             updateRecordingStatusLabel()
+            floatingPanel.triggerHandsFreeLockPulse()
             updateStatusBarTooltip(recording: true)
             logger.info("[RECORDING_LOCKED_HANDS_FREE] holdDuration=\(holdDuration, privacy: .public) hasVoice=\(hasVoice, privacy: .public)")
         case .stopRecording:
@@ -1232,6 +1233,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         postEditObserver.cancel()
+        deliveryDismissTask?.cancel()
+        deliveryDismissTask = nil
+        statusToastTask?.cancel()
+        statusToastTask = nil
         sessionLockedHandsFree = handsFreeMode
         keyMonitor.isRecordingActive = true
         state = .recording
@@ -1247,6 +1252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Capture recording context before focus shifts to our panel
         captureRecordingContext()
 
+        floatingPanel.update(metadata: makeHUDMetadata())
         floatingPanel.update(text: "")
         floatingPanel.setMode(.recording)
         updateRecordingStatusLabel()
@@ -1343,14 +1349,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Context captured at the moment recording starts (used by LLM refiner)
     private var capturedRefinementContext = RefinementContext()
 
+    private func makeHUDMetadata(
+        elapsedClock: String = "00:00",
+        characterCount: Int = 0,
+        elapsedSeconds: TimeInterval? = nil,
+        target: TextInjector.TargetSnapshot? = nil,
+        profile: WritingProfile? = nil
+    ) -> FloatingHUDMetadata {
+        let resolvedTarget = target ?? sessionTarget
+        let resolvedProfile = profile ?? sessionWritingProfile
+
+        let engineBadge: String
+        let isLocalPrivate: Bool
+        if recognitionMode == .cloud, let config = ASRConfig.load() {
+            let local = LLMConfig.allowsEmptyAPIKey(for: config.baseURL)
+            isLocalPrivate = local
+            let shortName: String
+            switch config.provider {
+            case .cohereTranscribe: shortName = "Cohere"
+            case .senseVoice: shortName = "SenseVoice"
+            case .openai: shortName = "Whisper"
+            case .gemini: shortName = "Gemini"
+            case .groq: shortName = "Groq"
+            default: shortName = config.provider.displayName
+            }
+            engineBadge = L10n.fmt(local ? "floating.engine.local_prefix" : "floating.engine.cloud_prefix", shortName)
+        } else {
+            isLocalPrivate = true
+            engineBadge = L10n.tr("floating.engine.apple")
+        }
+
+        let languageLabel = Self.languages.first(where: { $0.id == selectedLanguage })?.name ?? selectedLanguage
+        return FloatingHUDMetadata(
+            targetAppName: resolvedTarget?.localizedName,
+            engineBadge: engineBadge,
+            isLocalPrivate: isLocalPrivate,
+            languageLabel: languageLabel,
+            styleLabel: resolvedProfile.cleanupLevel.displayName,
+            isHandsFreeLocked: handsFreeMode || sessionLockedHandsFree,
+            elapsedClock: elapsedClock,
+            characterCount: characterCount,
+            elapsedSeconds: elapsedSeconds,
+            usesAIStage: llmEnabled && llmAutoRefine && LLMConfig.load() != nil
+        )
+    }
+
     private func updateRecordingStatusLabel() {
         let elapsed = Int(max(0, ProcessInfo.processInfo.systemUptime - pipelineStartedAt))
         let clock = String(format: "%02d:%02d", elapsed / 60, elapsed % 60)
-        if handsFreeMode || sessionLockedHandsFree {
-            floatingPanel.updateStatus(L10n.fmt("floating.recording.handsfree", clock, hotkeyTrigger.displayName))
-        } else {
-            floatingPanel.updateStatus(L10n.fmt("floating.recording.hold", clock))
-        }
+        floatingPanel.update(metadata: makeHUDMetadata(elapsedClock: clock))
     }
 
     private func stopRecordingSession(useShortPostRoll: Bool = false) {
@@ -1367,6 +1414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let profile = sessionWritingProfile
         let appleRecognizerAvailable = sessionHasAppleRecognizer
         keyReleasedAt = ProcessInfo.processInfo.systemUptime
+        floatingPanel.update(metadata: makeHUDMetadata(target: target, profile: profile))
         floatingPanel.setMode(.finalizing)
 
         let postRoll = useShortPostRoll ? Self.debouncedReleasePostRollNanoseconds : Self.recordingPostRollNanoseconds
@@ -1570,6 +1618,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                llmAutoRefine,
                let llmConfig = LLMConfig.load() {
                 state = .refining
+                floatingPanel.update(metadata: makeHUDMetadata(
+                    characterCount: finalText.count,
+                    target: target,
+                    profile: profile
+                ))
                 floatingPanel.setMode(.refining)
                 floatingPanel.update(text: finalText)
                 do {
@@ -1708,9 +1761,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
 
-            // Show result panel if manual LLM refine is enabled
+            // Show result panel if manual LLM refine is enabled, otherwise a brief
+            // upward-lift confirmation pill showing destination, length, and latency.
             if llmEnabled, !llmAutoRefine, LLMConfig.load() != nil {
                 state = .result
+                floatingPanel.update(metadata: makeHUDMetadata(
+                    characterCount: finalText.count,
+                    target: target,
+                    profile: profile
+                ))
                 floatingPanel.setMode(.result)
                 floatingPanel.update(text: finalText)
                 floatingPanel.onRefine = { [weak self] in
@@ -1731,6 +1790,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     }
                 }
             } else {
+                let totalElapsed = keyReleasedAt > 0
+                    ? max(0.1, ProcessInfo.processInfo.systemUptime - keyReleasedAt)
+                    : nil
+                floatingPanel.update(metadata: makeHUDMetadata(
+                    characterCount: finalText.count,
+                    elapsedSeconds: totalElapsed,
+                    target: target,
+                    profile: profile
+                ))
+                floatingPanel.setMode(.delivered)
+                floatingPanel.update(text: finalText)
+                floatingPanel.show()
+
+                deliveryDismissTask?.cancel()
+                deliveryDismissTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 950_000_000)
+                    guard let self, !Task.isCancelled, self.state == .idle else { return }
+                    self.floatingPanel.hide(style: .delivered)
+                    self.deliveryDismissTask = nil
+                }
                 state = .idle
             }
 
@@ -2121,7 +2200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         logger.warning("Manual cloud-ASR retry failed: \(error.localizedDescription, privacy: .private)")
     }
 
-    private func resetSession() {
+    private func resetSession(dismissStyle: FloatingPanelDismissStyle = .standard) {
         postEditObserver.cancel()
         recordingElapsedTimer?.invalidate()
         recordingElapsedTimer = nil
@@ -2129,6 +2208,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sessionLockedHandsFree = false
         resultDismissTimer?.invalidate()
         resultDismissTimer = nil
+        deliveryDismissTask?.cancel()
+        deliveryDismissTask = nil
         statusToastTask?.cancel()
         statusToastTask = nil
         sessionID = UUID()
@@ -2139,7 +2220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sessionTarget = nil
         audioEngine.stop()
         audioEngine.cleanupRecordedFile()
-        floatingPanel.hide()
+        floatingPanel.hide(style: dismissStyle)
         state = .idle
 
         // Update status bar icon back to idle state
