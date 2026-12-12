@@ -1,6 +1,6 @@
 # LocalVox
 
-[简体中文](README.md) | [English](README.en.md) | **日本語** | [한국어](README.ko.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | **日本語** | [한국어](README.ko.md)
 
 **ローカルファーストでプライバシーを守る、クラウド音声入力に匹敵する macOS 向けオフライン音声入力アプリ。**
 
@@ -46,10 +46,14 @@ LocalVox は Swift / AppKit で構築されたネイティブの macOS メニュ
 
 デフォルトでローカルループバックの 2 つの OpenAI 互換エンドポイントに接続します：
 
-| コンポーネント | 推奨ローカルモデル | ポート | 特徴 | セットアップ手順 |
-| :--- | :--- | :--- | :--- | :--- |
-| **ローカル ASR** | `CohereLabs/cohere-transcribe-2.0` (MLX) | `127.0.0.1:8000` | 日・中・英混在に強く、長時間音声の自動分割・言語コード指定に対応 | [Deployment/CohereTranscribe](Deployment/CohereTranscribe/README.md) |
-| **ローカル LLM 補正** | `mlx-community/Qwen3-4B-Instruct-2507-4bit` | `127.0.0.1:8001` | 完全オフライン（`HF_HUB_OFFLINE=1`）で同音誤字と文脈補正を実行 | [Deployment/LocalLLM](Deployment/LocalLLM/README.md) |
+| コンポーネント | 推奨ローカルモデル | ディスク容量 | メモリ目安 | セットアップ難易度 | ポート | セットアップ手順 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **ローカル ASR** | `CohereLabs/cohere-transcribe-2.0` (MLX) | `約 4.0 GB` | `16 GB+` ユニファイドメモリ | 簡単（2コマンドのスクリプト・約 3〜5 分） | `127.0.0.1:8000` | [Deployment/CohereTranscribe](Deployment/CohereTranscribe/README.md) |
+| **ローカル LLM 補正（任意）** | `mlx-community/Qwen3-4B-Instruct-2507-4bit` | `約 2.1 GB` | 追加 `約 3 GB`（併用時は `24 GB+` 推奨、`16 GB` でも軽負荷時は利用可） | 簡単（2コマンドのスクリプト・約 2〜3 分） | `127.0.0.1:8001` | [Deployment/LocalLLM](Deployment/LocalLLM/README.md) |
+
+> **ハードウェア・構築難易度の目安**
+> - **両ローカルサービス併用時の合計ディスク容量は約 `6.1 GB`**：Docker や手動の Python 環境構築は不要です。以下のスクリプトを実行するだけで Hugging Face キャッシュへ重みを取得し、`launchd` 常駐デーモンとして自動登録されます。
+> - **8 GB〜16 GB メモリ Mac**：**ローカル ASR（`:8000`）のみ**を導入して LLM 補正（`:8001`）をオフにするか、まずは Apple Speech／クラウド API キー持ち込み（ローカルモデル `0 GB`）でお使いいただけます。
 
 以下のコマンドで `launchd` バックグラウンド常駐サービスとして登録・起動できます：
 
@@ -67,8 +71,10 @@ chmod +x Deployment/LocalLLM/*.sh
 
 ### 3. その他の接続方法（BYOM）
 
-- **LAN / セルフホストサーバー**：`Deployment/SenseVoice` や既存の OpenAI 互換サーバー（Ollama、vLLM、Faster-Whisper 等）の URL・モデル名を設定画面に入力して接続できます。
-- **クラウド API キー持ち込み**：OpenAI、Google Gemini、Groq、Alibaba DashScope、Zhipu GLM、ByteDance Doubao、またはカスタムエンドポイントに対応（キーは macOS キーチェーンにのみ保存され、Mac から直接プロバイダーへ送信されます）。
+| 構成パターン | ローカルモデル容量 | 導入難易度 | 補足 |
+| :--- | :--- | :--- | :--- |
+| **クラウド API キー持ち込み** | `0 GB` | **非常に簡単（1 分未満）** | OpenAI、Google Gemini、Groq、Alibaba DashScope、Zhipu GLM、ByteDance Doubao 等に対応（キーは macOS キーチェーンのみに保存、Mac から直接プロバイダーへ送信）。 |
+| **LAN / セルフホストサーバー** | サーバー依存 | **中級** | 家庭内や Tailscale 上の Linux/macOS マシンで `Deployment/SenseVoice` や Ollama / vLLM / Faster-Whisper 等を起動し、設定画面で URL とモデル名を指定します。 |
 
 ---
 

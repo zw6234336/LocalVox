@@ -1,6 +1,6 @@
 # LocalVox
 
-[简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md) | **한국어**
+[English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | **한국어**
 
 **클라우드 받아쓰기에 필적하는 로컬 우선(Local-First) · 프라이버시 중심 macOS 음성 입력기.**
 
@@ -46,10 +46,14 @@ LocalVox 는 Swift 와 AppKit 으로 제작된 네이티브 macOS 메뉴 막대 
 
 기본 설정은 로컬 루프백의 두 OpenAI 호환 오프라인 엔드포인트에 연결됩니다:
 
-| 구성 요소 | 추천 모델 | 포트 | 설명 | 설치 가이드 |
-| :--- | :--- | :--- | :--- | :--- |
-| **로컬 ASR** | `CohereLabs/cohere-transcribe-2.0` (MLX) | `127.0.0.1:8000` | 다국어/혼용 인식 지원, 장시간 오디오 자동 분할 및 명시적 언어 전달 | [Deployment/CohereTranscribe](Deployment/CohereTranscribe/README.md) |
-| **로컬 LLM 교정** | `mlx-community/Qwen3-4B-Instruct-2507-4bit` | `127.0.0.1:8001` | 오프라인(`HF_HUB_OFFLINE=1`) 동음이의어·문맥 교정 처리 | [Deployment/LocalLLM](Deployment/LocalLLM/README.md) |
+| 구성 요소 | 추천 모델 | 디스크 용량 | 메모리 권장 | 설치 난이도 | 포트 | 설치 가이드 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **로컬 ASR** | `CohereLabs/cohere-transcribe-2.0` (MLX) | `약 4.0 GB` | `16 GB+` 통합 메모리 | 쉬움 (명령어 2줄 스크립트, 약 3~5분) | `127.0.0.1:8000` | [Deployment/CohereTranscribe](Deployment/CohereTranscribe/README.md) |
+| **로컬 LLM 교정 (선택)** | `mlx-community/Qwen3-4B-Instruct-2507-4bit` | `약 2.1 GB` | 추가 `약 3 GB` (동시 구동 시 `24 GB+` 권장, `16 GB` 도 가벼운 작업 시 가능) | 쉬움 (명령어 2줄 스크립트, 약 2~3분) | `127.0.0.1:8001` | [Deployment/LocalLLM](Deployment/LocalLLM/README.md) |
+
+> **하드웨어 및 설치 난이도 안내**
+> - **두 로컬 서비스 동시 설치 시 디스크 총 약 `6.1 GB` 필요**: Docker 나 수동 Python 설정 없이 아래 스크립트만 실행하면 Hugging Face 캐시로 가중치를 내려받고 `launchd` 백그라운드 데몬을 자동 등록합니다.
+> - **8 GB~16 GB 메모리 Mac**: **로컬 ASR(`:8000`)만** 설치하고 선택적 LLM 교정(`:8001`)을 끄거나, Apple Speech 및 개인 클라우드 API 키 모드(로컬 모델 `0 GB`)로 바로 시작할 수 있습니다.
 
 아래 명령으로 `launchd` 백그라운드 데몬을 한 번에 등록·실행할 수 있습니다:
 
@@ -67,8 +71,10 @@ chmod +x Deployment/LocalLLM/*.sh
 
 ### 3. 기타 연동 옵션 (BYOM)
 
-- **사설 LAN / 자체 호스팅 서버**: `Deployment/SenseVoice` 또는 기존 OpenAI 호환 서버(Ollama, vLLM, Faster-Whisper 등)의 URL 과 모델명을 설정에 입력해 연결할 수 있습니다.
-- **개인 클라우드 API 키 연동**: OpenAI, Google Gemini, Groq, Alibaba DashScope, Zhipu GLM, ByteDance Doubao 및 커스텀 엔드포인트를 지원합니다(키는 macOS 키체인에만 보관되며 중계 없이 직접 통신합니다).
+| 방식 | 로컬 용량 | 설치/사용 난이도 | 설명 |
+| :--- | :--- | :--- | :--- |
+| **개인 클라우드 API 키 연동** | `0 GB` | **매우 쉬움 (1분 미만)** | 설정에 OpenAI, Google Gemini, Groq, Alibaba DashScope, Zhipu GLM, ByteDance Doubao 또는 커스텀 API 키만 입력하면 됩니다(키는 macOS 키체인에만 보관, 중계 서버 없이 직접 통신). |
+| **사설 LAN / 자체 호스팅 서버** | 호스트에 따름 | **보통** | LAN 또는 Tailscale 내 Linux/macOS 서버에 `Deployment/SenseVoice` 나 Ollama, vLLM, Faster-Whisper 등을 띄운 뒤 설정에서 URL 과 모델명을 지정합니다. |
 
 ---
 

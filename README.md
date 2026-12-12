@@ -1,101 +1,106 @@
 # LocalVox
 
-**简体中文** | [English](README.en.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
+**English** | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
 
 **Local-first, privacy-preserving macOS voice input that rivals cloud dictation — running offline on your Mac.**
 
-LocalVox 是一个原生 macOS 菜单栏语音输入应用（Swift / AppKit）。随着端侧语音与语言模型能力持续进化，配合扎实的本地工程化设计（同应用上下文消歧、无感回改自进化词库、按键硬件防抖与轻按长录、无损剪贴板借用与归还），**所有语音、屏幕上下文、词库与历史记录全部留在你的 Mac 本地，即可获得媲美甚至更顺手的输入体验。**
+LocalVox is a native macOS menu bar voice input app built with Swift and AppKit. As on-device speech and language models keep improving, pairing them with thoughtful systems engineering — same-app context disambiguation, passive post-edit dictionary evolution, hardware key-event debouncing with tap-to-lock continuous recording, and lossless clipboard preservation — lets **100% of your audio, screen context, vocabulary, and history stay local on your Mac while matching or surpassing cloud dictation workflows.**
 
 ---
 
-## 核心理念与亮点
+## Key Features
 
-1. **100% 本地隐私优先，无遥测、无中间服务器**
-   - 音频采集、语音转写（ASR）、语义精修（LLM）、个人术语自进化词库全部可以在 `127.0.0.1` 离线完成。
-   - **敏感到位**：密码管理器（1Password / Bitwarden / 钥匙串等）、自定义屏蔽应用及 `AXSecureTextField` 密码框一律自动跳过上下文采集与回改学习；API Key 仅存入 macOS Keychain。
-2. **上下文消歧 + 中英混排纠错（本地 Qwen3-4B）**
-   - 录音前轻量提取**同一前台应用**的近期对话记录、高频专有名词、当前窗口标题与光标前后文（默认严格按 App 隔离，微信/浏览器/IDE 互不串扰），纠正同音字与专有名词误识别（如将“上架 Excel” / “Apple Style”结合语境还原为“上架 Apple Store”），并严格禁止误翻译。
-3. **无感回改自进化（Post-Edit Self-Evolution）**
-   - 语音上屏后，若你在 10 秒内顺手修正了某个错词，后台在非敏感应用中通过辅助功能（AX）无感捕获差异：
-     - 首次修正立即进入本地模型软提示；
-     - 累积确认 2 次后自动沉淀入本机替换词典（也可随时在设置中查看、忽略或删改）。
-4. **轻按长录 + 防抖长按，适合 1–2 分钟长口述**
-   - 基于底层硬件按键时间戳（`CGEvent.timestamp`）与 `160ms` 释放防抖：
-     - **短说**：按住说话（`≥ 0.40s`），松手自动确认上屏，无惧键盘轻微抖动断触；
-     - **长说**：轻按一下即松手自动锁定为 **「持续录音」**，悬浮条实时显示 `mm:ss` 计时，讲完一两分钟后再按一次结束（中途按 `Esc` 取消）；
-     - 超时与 Token 预算按录音时长与字数动态扩容。
-5. **剪贴板无损保留（不覆盖你的上一个 `Cmd+C`）**
-   - 通过 `PasteboardSnapshot` + `changeCount` 版本校验 + `org.nspasteboard.TransientType` 临时标记完成自动粘贴：等目标编辑器（含 Electron / 浏览器 / 微信等异步应用）读取完毕后自动还原你语音前拷贝的纯文本或富文本，且绝不覆盖期间的新拷贝。
-6. **BYOM（自带模型）+ 官方推荐方案**
-   - 零强制绑定任何云厂商，默认即可接入本地离线服务，也可随时切换至局域网私有服务或自带 API Key。
+1. **100% Local & Privacy-First — Zero Telemetry, No Middleman Servers**
+   - Audio capture, ASR transcription, LLM refinement, and self-evolving vocabulary can all run offline over `127.0.0.1`.
+   - **Built-in Sensitive Context Guardrails**: Password managers (1Password, Bitwarden, Keychain Access, etc.), user-blocked apps, and `AXSecureTextField` password inputs are always excluded from context capture and post-edit observation; API keys are stored only in macOS Keychain.
+2. **Same-App Context Disambiguation (Local Qwen3-4B)**
+   - Before recording steals focus, LocalVox performs lightweight, per-app isolated capture of recent dictation utterances, recurring technical/product topic terms, active window title, and text surrounding the cursor via Accessibility APIs (never leaking WeChat/browser/IDE conversations across apps) to fix homophones and domain terms without unwanted translation.
+3. **Passive Self-Evolving Vocabulary (Post-Edit Learning)**
+   - If you tweak a misrecognized word right after injection (within 10 seconds) inside any non-sensitive app, a lightweight AX observer captures the diff silently:
+     - On the first correction, it immediately feeds a soft hint to the local refiner;
+     - After 2 matching corrections, it promotes the rule into your local replacement dictionary automatically (viewable, editable, and dismissible anytime).
+4. **Tap-to-Lock Long Dictation + Anti-Bounce Hold-to-Talk**
+   - Driven by hardware `CGEvent.timestamp` timing and a `160ms` release debounce:
+     - **Quick phrases**: Hold your hotkey (`>= 0.40s`) and release smoothly to inject without accidental key-bounce cutoffs;
+     - **Long thoughts (1–2+ minutes)**: Tap and release immediately to lock **Hands-Free Continuous Recording** with a live `mm:ss` timer, then tap again when finished (or press `Esc` to cancel);
+     - ASR and LLM timeout/token budgets scale dynamically with audio duration and transcript length.
+5. **Lossless Clipboard Preservation**
+   - Snapshots both plain text and rich pasteboard formats (`PasteboardSnapshot`), injects via `Cmd+V` marked with `org.nspasteboard.TransientType`, waits for asynchronous editors (Electron, browsers, chat apps) to consume the paste, and restores your pre-dictation clipboard safely via `changeCount` verification without ever overwriting newer copies.
+6. **BYOM (Bring Your Own Model) + Curated Local Defaults**
+   - Zero vendor lock-in: works offline out of the box with local endpoints, private LAN inference servers, or any custom/cloud OpenAI-compatible provider using your own API key.
 
 ---
 
-## 快速安装与使用
+## Quick Start
 
-### 1. 下载已公证的通用版客户端（macOS 14+ / Apple Silicon & Intel）
+### 1. Download the Apple-Notarized Universal App (macOS 14+ / Apple Silicon & Intel)
 
-前往 [GitHub Releases](https://github.com/zw6234336/LocalVox/releases) 下载最新的 Apple 官方公证包（已通过 Notarization 并离线装订票据）：
+Download the latest Apple-notarized and stapled release from [GitHub Releases](https://github.com/zw6234336/LocalVox/releases):
 
-- `LocalVox-macOS-universal-v*-notarized.zip`（推荐：解压后将 `VoiceInput.app` 拖入 `/Applications` 直接打开）
+- `LocalVox-macOS-universal-v*-notarized.zip` (Recommended: unzip and move the app into `/Applications`)
 - `LocalVox-macOS-universal-v*.dmg`
 
-> 首次启动请在「系统设置 → 隐私与安全性」授予**麦克风**与**辅助功能**权限（辅助功能用于全局快捷键触发、自动粘贴与回改观测）。
+> On first launch, grant **Microphone** and **Accessibility** permissions in **System Settings → Privacy & Security** so LocalVox can monitor global hotkeys, inject text, and observe optional post-edits.
 
-### 2. 部署推荐的纯本地离线模型（Apple Silicon Mac，无需联网上传）
+### 2. Deploy Recommended Offline Local Models (Apple Silicon Mac)
 
-默认客户端会直连本机两个 OpenAI 兼容离线端点，推荐模型组合如下：
+By default, LocalVox connects locally to two offline OpenAI-compatible services on loopback:
 
-| 组件 | 推荐本地模型 | 端口 | 说明 | 一键部署脚本 |
-| :--- | :--- | :--- | :--- | :--- |
-| **本地语音识别 (ASR)** | `CohereLabs/cohere-transcribe-2.0` (MLX) | `127.0.0.1:8000` | 中英混排准确、支持分块长音频与显式语言码 | [Deployment/CohereTranscribe](Deployment/CohereTranscribe/README.md) |
-| **本地后处理精修 (LLM)** | `mlx-community/Qwen3-4B-Instruct-2507-4bit` | `127.0.0.1:8001` | 纯本地 `HF_HUB_OFFLINE=1` 运行，负责同音消歧与上下文纠错 | [Deployment/LocalLLM](Deployment/LocalLLM/README.md) |
+| Component | Recommended Model | Disk Size | RAM Guidance | Setup Difficulty | Port | Setup Guide |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Local ASR** | `CohereLabs/cohere-transcribe-2.0` (MLX) | `~4.0 GB` | `16 GB+` unified RAM | Easy (2-command script, ~3–5 min) | `127.0.0.1:8000` | [Deployment/CohereTranscribe](Deployment/CohereTranscribe/README.md) |
+| **Local LLM Refiner (Optional)** | `mlx-community/Qwen3-4B-Instruct-2507-4bit` | `~2.1 GB` | `+3 GB` (`24 GB+` recommended for both; usable on `16 GB` with light multitasking) | Easy (2-command script, ~2–3 min) | `127.0.0.1:8001` | [Deployment/LocalLLM](Deployment/LocalLLM/README.md) |
 
-在本机终端依次运行即可注册为开机自动守护服务（`launchd`）：
+> **Hardware & Setup Difficulty Notes**
+> - **Both local services together (`~6.1 GB` disk total)**: No Docker or manual Python configuration required — run the two scripts below once to download weights into your Hugging Face cache and register `launchd` background daemons.
+> - **8 GB–16 GB Macs**: You can run **Local ASR only** (`:8000`) and disable or skip the optional LLM refiner (`:8001`), or start with Apple Speech / BYOM Cloud Key (`0 GB` local weights).
+
+Install both as background `launchd` services:
 
 ```bash
-# 1. 部署并启动本地 Cohere Transcribe 2.0 语音服务 (:8000)
+# 1. Bootstrap & start local Cohere Transcribe 2.0 ASR (:8000)
 chmod +x Deployment/CohereTranscribe/*.sh
 ./Deployment/CohereTranscribe/bootstrap.sh
 ./Deployment/CohereTranscribe/install-launchd.sh
 
-# 2. 部署并启动本地 Qwen3-4B 后处理纠错服务 (:8001)
+# 2. Bootstrap & start local Qwen3-4B LLM refiner (:8001)
 chmod +x Deployment/LocalLLM/*.sh
 ./Deployment/LocalLLM/bootstrap.sh
 ./Deployment/LocalLLM/install-launchd.sh
 ```
 
-### 3. 其他可选接入方式
+### 3. Alternative Endpoints (BYOM)
 
-- **局域网私有服务**：可在 `Deployment/SenseVoice` 或自己的 OpenAI 兼容推理机（Ollama / vLLM / Faster-Whisper 等）上运行服务，在客户端设置页填入私有地址与模型名即可。
-- **自带云端 API Key**：支持 OpenAI、Google Gemini、Groq、阿里云、智谱、字节豆包或任意自定义 OpenAI 兼容接口（密钥仅存本机钥匙串，直连请求，不经过任何中间服务器）。
+| Mode | Local Disk | Setup Difficulty | Notes |
+| :--- | :--- | :--- | :--- |
+| **Bring Your Own Cloud API Key** | `0 GB` | **Very Easy (< 1 min)** | Paste an OpenAI, Google Gemini, Groq, Alibaba DashScope, Zhipu GLM, ByteDance Doubao, or custom key in Settings (stored only in macOS Keychain; requests go straight from your Mac to your provider). |
+| **Private LAN / Self-Hosted Server** | Depends on host | **Medium** | Run `Deployment/SenseVoice` or your own OpenAI-compatible server (Ollama, vLLM, Faster-Whisper, etc.) on a Linux/macOS host on your LAN/Tailscale and point Settings to its URL and model name. |
 
 ---
 
-## 从源码编译与测试
+## Building from Source
 
-需要 macOS 14+ 与 Xcode：
+Requires macOS 14+ and Xcode (zero third-party Swift package dependencies):
 
 ```bash
-# 编译、静态分析并运行全部单元测试（无第三方 Swift 依赖）
 xcodebuild -project VoiceInput/VoiceInput.xcodeproj -scheme VoiceInput -destination 'platform=macOS' -configuration Debug build CODE_SIGNING_ALLOWED=NO
 xcodebuild -project VoiceInput/VoiceInput.xcodeproj -scheme VoiceInput -destination 'platform=macOS' -configuration Debug analyze CODE_SIGNING_ALLOWED=NO
 xcodebuild -project VoiceInput/VoiceInput.xcodeproj -scheme VoiceInput -destination 'platform=macOS' -configuration Debug test CODE_SIGNING_ALLOWED=NO
 ```
 
-使用自己的 Apple Developer ID 进行签名与公证打包：
+Package, Developer ID sign, and notarize with your own Apple Developer certificate:
 
 ```bash
-./scripts/release-notarize.sh --sign-only       # 仅 Developer ID 签名与本地打包
-./scripts/release-notarize.sh --notarize        # 签名 + 提交 Apple 公证并装订票据
+./scripts/release-notarize.sh --sign-only       # Developer ID sign + package ZIP/DMG
+./scripts/release-notarize.sh --notarize        # Sign + Apple Notarize + Staple
 ```
 
 ---
 
-## 隐私说明
+## Privacy Guarantee
 
-- **默认不上传**：本地模式下所有语音、上下文、剪贴板快照、词典与历史记录均只存在于本机内存中或系统受保护存储区域。
-- **无第三方统计 SDK**：项目代码无第三方依赖，欢迎通过源码审计或自行从源码编译使用。
+- **Zero Unsolicited Uploads**: In local mode, voice recordings, captured editor context, clipboard snapshots, custom vocabulary, and transcription history never leave your Mac.
+- **Auditable Native Code**: Pure Swift/AppKit codebase with zero analytics SDKs or third-party trackers.
 
 ## License
 
