@@ -1,5 +1,7 @@
 # LocalVox
 
+**简体中文** | [English](README.en.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
+
 **Local-first, privacy-preserving macOS voice input that rivals cloud dictation — running offline on your Mac.**
 
 LocalVox 是一个原生 macOS 菜单栏语音输入应用（Swift / AppKit）。随着端侧语音与语言模型能力持续进化，配合扎实的本地工程化设计（同应用上下文消歧、无感回改自进化词库、按键硬件防抖与轻按长录、无损剪贴板借用与归还），**所有语音、屏幕上下文、词库与历史记录全部留在你的 Mac 本地，即可获得媲美甚至更顺手的输入体验。**
@@ -33,7 +35,7 @@ LocalVox 是一个原生 macOS 菜单栏语音输入应用（Swift / AppKit）�
 
 ### 1. 下载已公证的通用版客户端（macOS 14+ / Apple Silicon & Intel）
 
-前往 GitHub **Releases** 下载最新的 Apple 官方公证包（已通过 Notarization 并离线装订票据）：
+前往 [GitHub Releases](https://github.com/zw6234336/LocalVox/releases) 下载最新的 Apple 官方公证包（已通过 Notarization 并离线装订票据）：
 
 - `LocalVox-macOS-universal-v*-notarized.zip`（推荐：解压后将 `VoiceInput.app` 拖入 `/Applications` 直接打开）
 - `LocalVox-macOS-universal-v*.dmg`
