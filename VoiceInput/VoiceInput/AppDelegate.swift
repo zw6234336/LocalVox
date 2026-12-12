@@ -5,6 +5,20 @@ import os.log
 
 private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.voiceinput.app", category: "App")
 
+enum RecognitionMode: String, CaseIterable {
+    case local
+    case balanced
+    case cloud
+
+    var displayName: String {
+        switch self {
+        case .local: return L10n.tr("recognition.mode.local")
+        case .balanced: return L10n.tr("recognition.mode.balanced")
+        case .cloud: return L10n.tr("recognition.mode.cloud")
+        }
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
@@ -25,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var snippetWindowController: SnippetWindowController?
     private var learningWindowController: LearningWindowController?
     private var isStatusItemRecording = false
+    private var lastExternalContextApplication: ContextApplication?
 
     // MARK: - State
     private enum SessionState {
@@ -48,20 +63,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pipelineStartedAt: TimeInterval = 0
     private var keyReleasedAt: TimeInterval = 0
     private var pipelineStageDurations: [String: Int] = [:]
-
-    private enum RecognitionMode: String, CaseIterable {
-        case local
-        case balanced
-        case cloud
-
-        var displayName: String {
-            switch self {
-            case .local: return L10n.tr("recognition.mode.local")
-            case .balanced: return L10n.tr("recognition.mode.balanced")
-            case .cloud: return L10n.tr("recognition.mode.cloud")
-            }
-        }
-    }
 
     private var statusToastTask: Task<Void, Never>?
     private lazy var statusMenu: NSMenu = {
@@ -369,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(usageItem)
         menu.addItem(.separator())
 
-        // Language submenu
+        // Speech Language submenu
         let currentLanguageName = Self.languages.first(where: { $0.id == selectedLanguage })?.name ?? L10n.tr("common.not_selected")
         let langItem = NSMenuItem(title: L10n.fmt("menu.speech_language", currentLanguageName), action: nil, keyEquivalent: "")
         langItem.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
@@ -384,69 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         langItem.submenu = langMenu
         menu.addItem(langItem)
 
-        // Interface language submenu
-        let currentInterfaceLanguage = AppLocalization.shared.selectedLanguage
-        let uiLangItem = NSMenuItem(
-            title: L10n.fmt("menu.interface_language", currentInterfaceLanguage.displayName),
-            action: nil,
-            keyEquivalent: ""
-        )
-        uiLangItem.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: nil)
-        let uiLangMenu = NSMenu()
-        for language in AppInterfaceLanguage.allCases {
-            let item = NSMenuItem(title: language.displayName, action: #selector(selectInterfaceLanguage(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = language.rawValue
-            item.state = language == currentInterfaceLanguage ? .on : .off
-            uiLangMenu.addItem(item)
-        }
-        uiLangItem.submenu = uiLangMenu
-        menu.addItem(uiLangItem)
-
-        let hotkeyItem = NSMenuItem(title: L10n.fmt("menu.hotkey", hotkeyTrigger.displayName), action: nil, keyEquivalent: "")
-        hotkeyItem.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)
-        let hotkeyMenu = NSMenu()
-        var triggers = KeyMonitor.Trigger.presets
-        if !triggers.contains(hotkeyTrigger) {
-            triggers.insert(hotkeyTrigger, at: 0)
-        }
-        for trigger in triggers {
-            let item = NSMenuItem(title: trigger.displayName, action: #selector(selectHotkeyTrigger(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = trigger.rawValue
-            item.state = trigger == hotkeyTrigger ? .on : .off
-            hotkeyMenu.addItem(item)
-        }
-        hotkeyMenu.addItem(.separator())
-        let handsFreeItem = NSMenuItem(title: L10n.tr("menu.hotkey.handsfree"), action: #selector(toggleHandsFreeMode(_:)), keyEquivalent: "")
-        handsFreeItem.target = self
-        handsFreeItem.state = handsFreeMode ? .on : .off
-        hotkeyMenu.addItem(handsFreeItem)
-        hotkeyItem.submenu = hotkeyMenu
-        menu.addItem(hotkeyItem)
-
-        let recognitionItem = NSMenuItem(title: L10n.fmt("menu.recognition_mode", recognitionMode.displayName), action: nil, keyEquivalent: "")
-        recognitionItem.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
-        let recognitionMenu = NSMenu()
-        for mode in RecognitionMode.allCases {
-            let item = NSMenuItem(title: mode.displayName, action: #selector(selectRecognitionMode(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = mode.rawValue
-            item.state = mode == recognitionMode ? .on : .off
-            recognitionMenu.addItem(item)
-        }
-        recognitionMenu.addItem(.separator())
-        let skipAppleItem = NSMenuItem(
-            title: L10n.tr("menu.recognition.skip_apple_speech"),
-            action: #selector(toggleDisableAppleSpeechPreview(_:)),
-            keyEquivalent: ""
-        )
-        skipAppleItem.target = self
-        skipAppleItem.state = disableAppleSpeechPreview ? .on : .off
-        recognitionMenu.addItem(skipAppleItem)
-        recognitionItem.submenu = recognitionMenu
-        menu.addItem(recognitionItem)
-
+        // Output Style submenu
         let profile = writingProfile
         let writingItem = NSMenuItem(
             title: L10n.fmt("menu.writing_profile", profile.cleanupLevel.displayName, profile.scenario.displayName),
@@ -479,27 +418,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         writingItem.submenu = writingMenu
         menu.addItem(writingItem)
 
-        let hasRetryableAudio = AudioCacheManager.shared.hasRetryableAudio()
-        if hasRetryableAudio {
-            let retryItem = NSMenuItem(
-                title: L10n.tr("menu.retry_cloud_asr"),
-                action: #selector(retryLatestFailedCloudTranscription(_:)),
-                keyEquivalent: ""
-            )
-            retryItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
-            retryItem.target = self
-            retryItem.isEnabled = state == .idle
-            menu.addItem(retryItem)
+        // Quick Auto AI Refinement toggle
+        let autoRefineItem = NSMenuItem(
+            title: L10n.tr("menu.ai_refinement.auto"),
+            action: #selector(toggleQuickAutoRefine(_:)),
+            keyEquivalent: ""
+        )
+        autoRefineItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+        autoRefineItem.target = self
+        autoRefineItem.state = (llmEnabled && llmAutoRefine) ? .on : .off
+        menu.addItem(autoRefineItem)
 
-            let discardRetryItem = NSMenuItem(
-                title: L10n.tr("menu.clear_pending_retry"),
-                action: #selector(discardLatestFailedCloudAudio(_:)),
-                keyEquivalent: ""
-            )
-            discardRetryItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
-            discardRetryItem.target = self
-            menu.addItem(discardRetryItem)
+        let hasRetryableAudio = AudioCacheManager.shared.hasRetryableAudio()
+        if state != .idle || hasRetryableAudio {
+            menu.addItem(.separator())
+
+            if state != .idle {
+                let cancelItem = NSMenuItem(title: L10n.tr("menu.cancel_session"), action: #selector(cancelCurrentSession(_:)), keyEquivalent: "")
+                cancelItem.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
+                cancelItem.target = self
+                menu.addItem(cancelItem)
+            }
+
+            if hasRetryableAudio {
+                let retryItem = NSMenuItem(
+                    title: L10n.tr("menu.retry_cloud_asr"),
+                    action: #selector(retryLatestFailedCloudTranscription(_:)),
+                    keyEquivalent: ""
+                )
+                retryItem.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+                retryItem.target = self
+                retryItem.isEnabled = state == .idle
+                menu.addItem(retryItem)
+
+                let discardRetryItem = NSMenuItem(
+                    title: L10n.tr("menu.clear_pending_retry"),
+                    action: #selector(discardLatestFailedCloudAudio(_:)),
+                    keyEquivalent: ""
+                )
+                discardRetryItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+                discardRetryItem.target = self
+                menu.addItem(discardRetryItem)
+            }
         }
+
+        menu.addItem(.separator())
 
         let repasteItem = NSMenuItem(
             title: L10n.tr("menu.repaste_last"),
@@ -512,158 +475,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         repasteItem.isEnabled = state == .idle && !lastTranscribedText.isEmpty
         menu.addItem(repasteItem)
 
-        let cancelItem = NSMenuItem(title: L10n.tr("menu.cancel_session"), action: #selector(cancelCurrentSession(_:)), keyEquivalent: "")
-        cancelItem.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
-        cancelItem.target = self
-        cancelItem.isEnabled = state != .idle
-        menu.addItem(cancelItem)
-
-        let resetInputStrategyItem = NSMenuItem(
-            title: L10n.tr("menu.reset_input_adapter"),
-            action: #selector(resetTextInjectionStrategies(_:)),
-            keyEquivalent: ""
-        )
-        resetInputStrategyItem.image = NSImage(systemSymbolName: "arrow.counterclockwise", accessibilityDescription: nil)
-        resetInputStrategyItem.toolTip = L10n.tr("menu.reset_input_adapter.tooltip")
-        resetInputStrategyItem.target = self
-        menu.addItem(resetInputStrategyItem)
-
-        let inputDiagnosticsItem = NSMenuItem(
-            title: L10n.tr("menu.input_diagnostics"),
-            action: #selector(showTextInjectionDiagnostics(_:)),
-            keyEquivalent: ""
-        )
-        inputDiagnosticsItem.image = NSImage(systemSymbolName: "stethoscope", accessibilityDescription: nil)
-        inputDiagnosticsItem.target = self
-        menu.addItem(inputDiagnosticsItem)
-
-        menu.addItem(.separator())
-
-        // LLM submenu
-        let llmItem = NSMenuItem(title: L10n.tr("menu.ai_refinement"), action: nil, keyEquivalent: "")
-        llmItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-        let llmMenu = NSMenu()
-
-        let enableItem = NSMenuItem(title: L10n.tr("menu.ai_refinement.enable"), action: #selector(toggleLLM(_:)), keyEquivalent: "")
-        enableItem.target = self
-        enableItem.state = llmEnabled ? .on : .off
-        llmMenu.addItem(enableItem)
-
-        let autoRefineItem = NSMenuItem(title: L10n.tr("menu.ai_refinement.auto"), action: #selector(toggleAutoRefine(_:)), keyEquivalent: "")
-        autoRefineItem.target = self
-        autoRefineItem.state = llmAutoRefine ? .on : .off
-        autoRefineItem.isEnabled = llmEnabled
-        llmMenu.addItem(autoRefineItem)
-
-        llmMenu.addItem(.separator())
-
-        let settingsItem = NSMenuItem(title: L10n.tr("menu.ai_refinement.configure"), action: #selector(openLLMSettings(_:)), keyEquivalent: "")
-        settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
-        settingsItem.target = self
-        llmMenu.addItem(settingsItem)
-
-        llmItem.submenu = llmMenu
-        menu.addItem(llmItem)
-
-        let currentContextApplication = frontmostContextApplication()
-        let contextItem = NSMenuItem(title: L10n.tr("menu.context_privacy"), action: nil, keyEquivalent: "")
-        contextItem.image = NSImage(systemSymbolName: "hand.raised", accessibilityDescription: nil)
-        let contextMenu = NSMenu()
-        let conversationContextItem = NSMenuItem(
-            title: L10n.tr("menu.context_privacy.app_and_cursor"),
-            action: #selector(toggleConversationContext(_:)),
-            keyEquivalent: ""
-        )
-        conversationContextItem.target = self
-        conversationContextItem.state = conversationContextEnabled ? .on : .off
-        contextMenu.addItem(conversationContextItem)
-
-        let clipboardContextItem = NSMenuItem(title: L10n.tr("menu.context_privacy.clipboard"), action: #selector(toggleLLMClipboardContext(_:)), keyEquivalent: "")
-        clipboardContextItem.target = self
-        clipboardContextItem.state = llmClipboardContextEnabled ? .on : .off
-        contextMenu.addItem(clipboardContextItem)
-
-        if let application = currentContextApplication,
-           let name = application.localizedName,
-           !name.isEmpty {
-            let blocked = ContextPrivacyStore.shared.isBlocked(application)
-            let protectedApplication = ContextPrivacyStore.shared.isPermanentlyProtected(application)
-            let currentAppItem = NSMenuItem(
-                title: protectedApplication
-                    ? L10n.fmt("menu.context_privacy.app_sensitive", name)
-                    : (blocked ? L10n.fmt("menu.context_privacy.allow_app", name) : L10n.fmt("menu.context_privacy.block_app", name)),
-                action: #selector(toggleCurrentApplicationContextBlock(_:)),
-                keyEquivalent: ""
-            )
-            currentAppItem.target = self
-            currentAppItem.state = blocked ? .on : .off
-            currentAppItem.isEnabled = application.bundleIdentifier != nil && !protectedApplication
-            contextMenu.addItem(currentAppItem)
-        }
-
-        let clearContextBlocksItem = NSMenuItem(title: L10n.tr("menu.context_privacy.clear_custom_blocks"), action: #selector(clearContextApplicationBlocks(_:)), keyEquivalent: "")
-        clearContextBlocksItem.target = self
-        contextMenu.addItem(clearContextBlocksItem)
-
-        contextMenu.addItem(.separator())
-        let privacyNote = NSMenuItem(title: L10n.tr("menu.context_privacy.note"), action: nil, keyEquivalent: "")
-        privacyNote.isEnabled = false
-        contextMenu.addItem(privacyNote)
-        contextItem.submenu = contextMenu
-        menu.addItem(contextItem)
-
-        let snippetsItem = NSMenuItem(title: L10n.tr("menu.snippets"), action: #selector(openSnippets(_:)), keyEquivalent: "")
-        snippetsItem.image = NSImage(systemSymbolName: "text.insert", accessibilityDescription: nil)
-        snippetsItem.target = self
-        menu.addItem(snippetsItem)
-
-        let transformItem = NSMenuItem(title: L10n.tr("menu.clipboard_transform"), action: nil, keyEquivalent: "")
-        transformItem.image = NSImage(systemSymbolName: "wand.and.stars", accessibilityDescription: nil)
-        let transformMenu = NSMenu()
-        for transform in SelectionTransform.allCases {
-            let item = NSMenuItem(title: "\(transform.displayName) · \(transform.detail)", action: #selector(transformClipboardText(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = transform.rawValue
-            transformMenu.addItem(item)
-        }
-        let transformNote = NSMenuItem(title: L10n.tr("menu.clipboard_transform.note"), action: nil, keyEquivalent: "")
-        transformNote.isEnabled = false
-        transformMenu.addItem(.separator())
-        transformMenu.addItem(transformNote)
-        transformItem.submenu = transformMenu
-        menu.addItem(transformItem)
-
-        let learningItem = NSMenuItem(title: L10n.tr("menu.personal_learning"), action: nil, keyEquivalent: "")
-        learningItem.image = NSImage(systemSymbolName: "brain", accessibilityDescription: nil)
-        let learningMenu = NSMenu()
-        let autoEvolveItem = NSMenuItem(
-            title: L10n.tr("menu.learning.auto_evolve"),
-            action: #selector(togglePostEditAutoEvolve(_:)),
-            keyEquivalent: ""
-        )
-        autoEvolveItem.target = self
-        autoEvolveItem.state = postEditAutoEvolveEnabled ? .on : .off
-        learningMenu.addItem(autoEvolveItem)
-        let learningEnabledItem = NSMenuItem(title: L10n.tr("menu.learning.generate_suggestions"), action: #selector(toggleCorrectionLearning(_:)), keyEquivalent: "")
-        learningEnabledItem.target = self
-        learningEnabledItem.state = CorrectionLearningStore.shared.isEnabled ? .on : .off
-        learningMenu.addItem(learningEnabledItem)
-        let learningManagerItem = NSMenuItem(title: L10n.tr("menu.learning.view_suggestions"), action: #selector(openLearningSuggestions(_:)), keyEquivalent: "")
-        learningManagerItem.target = self
-        learningMenu.addItem(learningManagerItem)
-        learningItem.submenu = learningMenu
-        menu.addItem(learningItem)
-
-        // History menu item
         let historyItem = NSMenuItem(title: L10n.tr("menu.history"), action: #selector(openHistory(_:)), keyEquivalent: "h")
         historyItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
         historyItem.target = self
         menu.addItem(historyItem)
-
-        let historyEnabledItem = NSMenuItem(title: L10n.tr("menu.history.save"), action: #selector(toggleHistoryEnabled(_:)), keyEquivalent: "")
-        historyEnabledItem.target = self
-        historyEnabledItem.state = historyEnabled ? .on : .off
-        menu.addItem(historyEnabledItem)
 
         menu.addItem(.separator())
 
@@ -672,26 +487,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsMenuItem.target = self
         menu.addItem(settingsMenuItem)
 
-        let permissionItem = NSMenuItem(title: L10n.tr("menu.permission_diagnostics"), action: #selector(showPermissionDiagnostics(_:)), keyEquivalent: "")
-        permissionItem.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: nil)
-        permissionItem.target = self
-        menu.addItem(permissionItem)
-
-        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L10n.tr("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     @objc private func selectLanguage(_ sender: NSMenuItem) {
         guard let langID = sender.representedObject as? String else { return }
         selectedLanguage = langID
-    }
-
-    @objc private func selectInterfaceLanguage(_ sender: NSMenuItem) {
-        guard let rawValue = sender.representedObject as? String,
-              let language = AppInterfaceLanguage(rawValue: rawValue) else {
-            return
-        }
-        AppLocalization.shared.selectedLanguage = language
     }
 
     @objc private func interfaceLanguageDidChange() {
@@ -704,30 +505,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         learningWindowController?.reloadLocalizedUI()
     }
 
-    @objc private func selectHotkeyTrigger(_ sender: NSMenuItem) {
-        guard let rawValue = sender.representedObject as? String,
-              let trigger = KeyMonitor.Trigger(rawValue: rawValue) else {
-            return
+    @objc private func toggleQuickAutoRefine(_ sender: NSMenuItem) {
+        if llmEnabled && llmAutoRefine {
+            llmAutoRefine = false
+        } else {
+            if !llmEnabled {
+                llmEnabled = true
+            }
+            llmAutoRefine = true
         }
-        hotkeyTrigger = trigger
-    }
-
-    @objc private func toggleHandsFreeMode(_ sender: NSMenuItem) {
-        handsFreeMode.toggle()
-    }
-
-    @objc private func selectRecognitionMode(_ sender: NSMenuItem) {
-        guard let rawValue = sender.representedObject as? String,
-              let mode = RecognitionMode(rawValue: rawValue) else {
-            return
-        }
-        recognitionMode = mode
-        requestSpeechAuthorizationIfNeeded()
-    }
-
-    @objc private func toggleDisableAppleSpeechPreview(_ sender: NSMenuItem) {
-        disableAppleSpeechPreview.toggle()
-        requestSpeechAuthorizationIfNeeded()
+        settingsWindowController?.syncPreferenceControls()
     }
 
     @objc private func selectWritingCleanupLevel(_ sender: NSMenuItem) {
@@ -913,10 +700,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuildMenu()
     }
 
-    @objc private func transformClipboardText(_ sender: NSMenuItem) {
-        guard let rawValue = sender.representedObject as? String,
-              let transform = SelectionTransform(rawValue: rawValue),
-              let source = NSPasteboard.general.string(forType: .string),
+    private func applyClipboardTransform(_ transform: SelectionTransform) {
+        guard let source = NSPasteboard.general.string(forType: .string),
               !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             showRetryStatus(L10n.tr("status.transform.empty_clipboard"))
             return
@@ -985,47 +770,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func toggleLLM(_ sender: NSMenuItem) {
-        llmEnabled.toggle()
-    }
-
-    @objc private func toggleAutoRefine(_ sender: NSMenuItem) {
-        llmAutoRefine.toggle()
-    }
-
-    @objc private func toggleConversationContext(_ sender: NSMenuItem) {
-        conversationContextEnabled.toggle()
-    }
-
-    @objc private func toggleLLMClipboardContext(_ sender: NSMenuItem) {
-        llmClipboardContextEnabled.toggle()
-    }
-
-    @objc private func toggleCurrentApplicationContextBlock(_ sender: NSMenuItem) {
-        guard let application = frontmostContextApplication() else { return }
-        let blocked = ContextPrivacyStore.shared.isBlocked(application)
-        ContextPrivacyStore.shared.setBlocked(!blocked, for: application)
-        rebuildMenu()
-    }
-
-    @objc private func clearContextApplicationBlocks(_ sender: NSMenuItem) {
-        ContextPrivacyStore.shared.removeAllUserBlocks()
-        rebuildMenu()
-    }
-
-    @objc private func toggleHistoryEnabled(_ sender: NSMenuItem) {
-        historyEnabled.toggle()
-    }
-
-    @objc private func toggleCorrectionLearning(_ sender: NSMenuItem) {
-        CorrectionLearningStore.shared.isEnabled.toggle()
-        rebuildMenu()
-    }
-
-    @objc private func togglePostEditAutoEvolve(_ sender: NSMenuItem) {
-        postEditAutoEvolveEnabled.toggle()
-    }
-
     private func presentManagedWindow(_ controller: NSWindowController?) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -1034,16 +778,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openLLMSettings(_ sender: Any?) {
+        if let app = frontmostContextApplication(),
+           app.bundleIdentifier != Bundle.main.bundleIdentifier {
+            lastExternalContextApplication = app
+        }
         if settingsWindowController == nil {
-            settingsWindowController = SettingsWindowController()
-            settingsWindowController?.onRecordingTriggerChanged = { [weak self] trigger in
+            let controller = SettingsWindowController()
+            controller.onRecordingTriggerChanged = { [weak self] trigger in
                 self?.hotkeyTrigger = trigger
             }
-            settingsWindowController?.onRecordingTriggerCaptureChanged = { [weak self] isCapturing in
+            controller.onRecordingTriggerCaptureChanged = { [weak self] isCapturing in
                 self?.keyMonitor.isSuspended = isCapturing
             }
+            controller.onPreferencesChanged = { [weak self] in
+                self?.rebuildMenu()
+            }
+            controller.onRecognitionModeChanged = { [weak self] in
+                self?.rebuildMenu()
+                self?.requestSpeechAuthorizationIfNeeded()
+            }
+            controller.onOpenSnippets = { [weak self] in
+                self?.openSnippets(nil)
+            }
+            controller.onTransformClipboard = { [weak self] transform in
+                self?.applyClipboardTransform(transform)
+            }
+            controller.onOpenLearningSuggestions = { [weak self] in
+                self?.openLearningSuggestions(nil)
+            }
+            controller.onShowPermissionDiagnostics = { [weak self] in
+                self?.showPermissionDiagnostics(nil)
+            }
+            controller.onShowTextInjectionDiagnostics = { [weak self] in
+                self?.showTextInjectionDiagnostics(nil)
+            }
+            controller.onResetInputAdapters = { [weak self] in
+                self?.resetTextInjectionStrategies(nil)
+            }
+            settingsWindowController = controller
         }
-        settingsWindowController?.reloadSettings()
+        settingsWindowController?.reloadSettings(recentExternalApplication: lastExternalContextApplication)
         presentManagedWindow(settingsWindowController)
     }
 

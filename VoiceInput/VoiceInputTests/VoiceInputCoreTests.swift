@@ -1172,4 +1172,23 @@ final class VoiceInputCoreTests: XCTestCase {
             }
         }
     }
+
+    @MainActor
+    func testSettingsWindowControllerFourTabsAndLocalizationReload() {
+        let controller = SettingsWindowController()
+        XCTAssertEqual(controller.selectedTabIndex, 0)
+        for index in 0..<4 {
+            controller.selectTab(index)
+            XCTAssertEqual(controller.selectedTabIndex, index)
+        }
+        controller.reloadSettings(recentExternalApplication: ContextApplication(bundleIdentifier: "com.apple.TextEdit", localizedName: "TextEdit"))
+
+        let previousLanguage = AppLocalization.shared.selectedLanguage
+        defer { AppLocalization.shared.selectedLanguage = previousLanguage }
+        for lang in AppInterfaceLanguage.allCases {
+            AppLocalization.shared.selectedLanguage = lang
+            controller.reloadLocalizedUI()
+        }
+        controller.close()
+    }
 }
