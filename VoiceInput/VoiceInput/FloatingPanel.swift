@@ -50,22 +50,21 @@ struct FloatingHUDMetadata: Equatable {
 final class FloatingPanel {
 
     private let panel: HUDPanel
-    private let contentView: ModernContentView
+    private let contentView: ParticleStreamCapsuleView
     private var visibilityGeneration = 0
-    private var preferredWidth = FloatingPanel.minWidth
+    private var preferredWidth = FloatingPanel.recordingWidth
     private var presentationScreen: NSScreen?
 
     var onRefine: (() -> Void)?
 
-    static let panelHeight: CGFloat = 72
-    static let cornerRadius: CGFloat = 24
-    private static let minWidth: CGFloat = 380
-    private static let maxWidth: CGFloat = 600
+    static let panelHeight: CGFloat = 46
+    static let cornerRadius: CGFloat = 23
+    private static let recordingWidth: CGFloat = 212
     /// Distance from the visible screen bottom edge. Sits cleanly above the macOS Dock.
     private static let bottomOffset: CGFloat = 80
 
     init() {
-        let frame = NSRect(x: 0, y: 0, width: Self.minWidth, height: Self.panelHeight)
+        let frame = NSRect(x: 0, y: 0, width: Self.recordingWidth, height: Self.panelHeight)
         panel = HUDPanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
@@ -84,15 +83,23 @@ final class FloatingPanel {
         panel.animationBehavior = .none
         panel.ignoresMouseEvents = true
 
-        contentView = ModernContentView(frame: frame)
+        contentView = ParticleStreamCapsuleView(frame: frame)
         panel.contentView = contentView
     }
 
     func show() {
         visibilityGeneration += 1
         presentationScreen = screenContainingMouse() ?? presentationScreen ?? NSScreen.main
-        let width = preferredWidth
-        let targetFrame = centeredFrame(width: width)
+
+        let targetWidth = contentView.preferredTotalWidth()
+        preferredWidth = targetWidth
+        let targetFrame = centeredFrame(width: targetWidth)
+
+        if panel.isVisible && panel.alphaValue > 0.85 {
+            panel.alphaValue = 1
+            adjustWidth()
+            return
+        }
 
         if shouldReduceMotion {
             panel.alphaValue = 1
@@ -101,14 +108,14 @@ final class FloatingPanel {
             return
         }
 
-        let startFrame = targetFrame.offsetBy(dx: 0, dy: -8).insetBy(dx: 14, dy: 4)
+        let startFrame = targetFrame.offsetBy(dx: 0, dy: -6).insetBy(dx: 12, dy: 4)
         panel.alphaValue = 0
         panel.setFrame(startFrame, display: false)
         panel.orderFrontRegardless()
 
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.30
-            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.32, 1.45, 0.64, 1.0)
+            ctx.duration = 0.25
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.30, 1.38, 0.60, 1.0)
             ctx.allowsImplicitAnimation = true
             panel.animator().alphaValue = 1
             panel.animator().setFrame(targetFrame, display: true)
@@ -134,17 +141,16 @@ final class FloatingPanel {
 
         switch style {
         case .delivered:
-            // Upward lift evokes spoken words gliding smoothly into the editor above.
-            endFrame = baseFrame.offsetBy(dx: 0, dy: 12)
-            duration = 0.28
+            endFrame = baseFrame.offsetBy(dx: 0, dy: 14)
+            duration = 0.25
             timing = CAMediaTimingFunction(name: .easeOut)
         case .cancelled:
             endFrame = baseFrame.offsetBy(dx: 0, dy: -10).insetBy(dx: 8, dy: 2)
-            duration = 0.22
+            duration = 0.19
             timing = CAMediaTimingFunction(name: .easeIn)
         case .standard:
-            endFrame = baseFrame.insetBy(dx: 14, dy: 5)
-            duration = 0.20
+            endFrame = baseFrame.insetBy(dx: 12, dy: 4)
+            duration = 0.19
             timing = CAMediaTimingFunction(name: .easeIn)
         }
 
@@ -164,7 +170,17 @@ final class FloatingPanel {
     }
 
     func update(level: Float) {
-        contentView.updateLevel(level)
+        let clamped = min(1.0, max(0.0, level))
+        update(spectrum: AudioEngine.VoiceSpectrum(
+            level: clamped,
+            low: clamped * 0.85,
+            mid: clamped,
+            high: clamped * 0.65
+        ))
+    }
+
+    func update(spectrum: AudioEngine.VoiceSpectrum) {
+        contentView.updateSpectrum(spectrum)
     }
 
     func update(text: String) {
@@ -187,9 +203,9 @@ final class FloatingPanel {
         guard panel.isVisible, !shouldReduceMotion else { return }
 
         let resting = centeredFrame(width: preferredWidth)
-        let expanded = resting.insetBy(dx: -8, dy: -3)
+        let expanded = resting.insetBy(dx: -7, dy: -2.5)
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.10
+            ctx.duration = 0.09
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             ctx.allowsImplicitAnimation = true
             panel.animator().setFrame(expanded, display: true)
@@ -228,9 +244,9 @@ final class FloatingPanel {
     // MARK: - Layout
 
     private func adjustWidth() {
-        let clampedWidth = min(Self.maxWidth, max(Self.minWidth, contentView.preferredTotalWidth()))
-        preferredWidth = clampedWidth
-        let newFrame = centeredFrame(width: clampedWidth)
+        let targetWidth = contentView.preferredTotalWidth()
+        preferredWidth = targetWidth
+        let newFrame = centeredFrame(width: targetWidth)
 
         if shouldReduceMotion || !panel.isVisible {
             panel.setFrame(newFrame, display: true)
@@ -238,7 +254,7 @@ final class FloatingPanel {
         }
 
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.22
+            ctx.duration = 0.24
             ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             ctx.allowsImplicitAnimation = true
             panel.animator().setFrame(newFrame, display: true)
@@ -274,120 +290,90 @@ private class HUDPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-// MARK: - ModernContentView
+// MARK: - ParticleStreamCapsuleView
 
-private class ModernContentView: NSView {
+private final class ParticleStreamCapsuleView: NSView {
 
-    // MARK: Subviews
     private let vfxBackground: NSVisualEffectView
-    private let shimmerView: ShimmerSweepView
-    private let borderGlowView: AnimatedGlowBorderView
-    private let orbView: AcousticOrbView
-    private let statusLabel: NSTextField
-    private let modeBadgeLabel: PillBadgeLabel
-    private let targetAppLabel: NSTextField
-    private let pipelineView: PipelineProgressView
-    private let charBadgeLabel: PillBadgeLabel
+    private let glassTintLayer = CALayer()
+    private let stageCanvas: AcousticParticleStageView
+    private let borderLayer = CAShapeLayer()
+
+    private let leftDotLayer = CALayer()
+    private let leftGlyphView: NSImageView
+    private let rightWhisperLabel: NSTextField
     private let textLabel: NSTextField
-    private let lockIconView: NSImageView
-    private let waveformView: LiquidWaveformView
     private let refineButton: NSButton
 
     var onRefineClicked: (() -> Void)?
-    var currentText: String { rawTranscriptText }
 
     private var currentMode: FloatingPanelMode = .recording
     private var metadata = FloatingHUDMetadata.default
     private var rawTranscriptText = ""
     private var customStatusOverride: String?
+    private var currentAudioLevel: CGFloat = 0
 
-    // Layout constants
-    private static let leftPad: CGFloat = 16
-    private static let orbSize: CGFloat = 34
-    private static let orbGap: CGFloat = 12
-    private static let waveformW: CGFloat = 104
-    private static let refineButtonW: CGFloat = 94
-    private static let rightPad: CGFloat = 16
+    // Compact stage widths: 212 -> 168 -> 192 -> 144
+    private static let recordingWidth: CGFloat = 212
+    private static let finalizingWidth: CGFloat = 168
+    private static let refiningWidth: CGFloat = 192
+    private static let deliveredWidth: CGFloat = 144
+    private static let partialMinWidth: CGFloat = 280
+    private static let partialMaxWidth: CGFloat = 420
+    private static let textMinWidth: CGFloat = 220
+    private static let textMaxWidth: CGFloat = 440
+    private static let refineButtonW: CGFloat = 82
 
     override init(frame: NSRect) {
-        let h = frame.height
-
         vfxBackground = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
         vfxBackground.material = .hudWindow
-        vfxBackground.blendingMode = .withinWindow
+        vfxBackground.blendingMode = .behindWindow
         vfxBackground.state = .active
+        vfxBackground.isEmphasized = false
         vfxBackground.wantsLayer = true
         vfxBackground.layer?.cornerRadius = FloatingPanel.cornerRadius
         vfxBackground.layer?.masksToBounds = true
 
-        shimmerView = ShimmerSweepView(frame: NSRect(origin: .zero, size: frame.size))
-        shimmerView.wantsLayer = true
-        shimmerView.layer?.cornerRadius = FloatingPanel.cornerRadius
-        shimmerView.layer?.masksToBounds = true
+        stageCanvas = AcousticParticleStageView(frame: NSRect(origin: .zero, size: frame.size))
+        stageCanvas.wantsLayer = true
+        stageCanvas.layer?.cornerRadius = FloatingPanel.cornerRadius
+        stageCanvas.layer?.masksToBounds = true
 
-        borderGlowView = AnimatedGlowBorderView(frame: NSRect(origin: .zero, size: frame.size))
+        leftGlyphView = NSImageView(frame: NSRect(x: 11, y: (frame.height - 10) / 2, width: 10, height: 10))
+        leftGlyphView.imageScaling = .scaleProportionallyUpOrDown
+        leftGlyphView.isHidden = true
 
-        orbView = AcousticOrbView(frame: NSRect(
-            x: Self.leftPad,
-            y: (h - Self.orbSize) / 2,
-            width: Self.orbSize,
-            height: Self.orbSize
-        ))
-
-        statusLabel = NSTextField(labelWithString: "")
-        statusLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        statusLabel.textColor = .labelColor
-        statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.maximumNumberOfLines = 1
-
-        modeBadgeLabel = PillBadgeLabel()
-        modeBadgeLabel.isHidden = true
-
-        targetAppLabel = NSTextField(labelWithString: "")
-        targetAppLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
-        targetAppLabel.textColor = .secondaryLabelColor
-        targetAppLabel.lineBreakMode = .byTruncatingTail
-        targetAppLabel.maximumNumberOfLines = 1
-        targetAppLabel.isHidden = true
-
-        pipelineView = PipelineProgressView(frame: NSRect(x: 0, y: 0, width: 150, height: 18))
-        pipelineView.isHidden = true
-
-        charBadgeLabel = PillBadgeLabel()
-        charBadgeLabel.isHidden = true
-
-        lockIconView = NSImageView(frame: NSRect(x: 0, y: 0, width: 12, height: 12))
-        lockIconView.imageScaling = .scaleProportionallyUpOrDown
-        lockIconView.contentTintColor = .secondaryLabelColor
-        lockIconView.isHidden = true
+        rightWhisperLabel = NSTextField(labelWithString: "")
+        rightWhisperLabel.alignment = .right
+        rightWhisperLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        rightWhisperLabel.textColor = NSColor.white.withAlphaComponent(0.42)
+        rightWhisperLabel.lineBreakMode = .byClipping
+        rightWhisperLabel.maximumNumberOfLines = 1
+        rightWhisperLabel.alphaValue = 0
+        rightWhisperLabel.isHidden = true
 
         textLabel = NSTextField(labelWithString: "")
-        textLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        textLabel.textColor = .labelColor
+        textLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
+        textLabel.textColor = NSColor.white.withAlphaComponent(0.93)
         textLabel.lineBreakMode = .byTruncatingTail
         textLabel.maximumNumberOfLines = 1
-
-        waveformView = LiquidWaveformView(frame: NSRect(
-            x: frame.width - Self.rightPad - Self.waveformW,
-            y: (h - 34) / 2,
-            width: Self.waveformW,
-            height: 34
-        ))
-        waveformView.isHidden = true
+        textLabel.isHidden = true
 
         refineButton = NSButton(frame: NSRect(
-            x: frame.width - Self.rightPad - Self.refineButtonW,
-            y: (h - 26) / 2,
+            x: frame.width - 10 - Self.refineButtonW,
+            y: (frame.height - 24) / 2,
             width: Self.refineButtonW,
-            height: 26
+            height: 24
         ))
         refineButton.title = L10n.tr("floating.button.ai_refine")
-        refineButton.font = .systemFont(ofSize: 12, weight: .medium)
+        refineButton.font = .systemFont(ofSize: 11, weight: .medium)
         refineButton.isBordered = false
         refineButton.wantsLayer = true
-        refineButton.contentTintColor = .controlAccentColor
-        refineButton.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
-        refineButton.layer?.cornerRadius = 11
+        refineButton.contentTintColor = NSColor.white.withAlphaComponent(0.90)
+        refineButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.11).cgColor
+        refineButton.layer?.borderColor = NSColor.white.withAlphaComponent(0.20).cgColor
+        refineButton.layer?.borderWidth = 0.8
+        refineButton.layer?.cornerRadius = 12
         refineButton.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: L10n.tr("floating.button.ai_refine.accessibility"))
         refineButton.imagePosition = .imageLeading
         refineButton.toolTip = L10n.tr("floating.button.ai_refine.tooltip")
@@ -396,140 +382,92 @@ private class ModernContentView: NSView {
 
         super.init(frame: frame)
         wantsLayer = true
+        layer?.cornerRadius = FloatingPanel.cornerRadius
+        layer?.masksToBounds = true
+
+        vfxBackground.layer?.addSublayer(glassTintLayer)
+        updateGlassBackdrop()
+
+        borderLayer.fillColor = NSColor.clear.cgColor
+        borderLayer.lineWidth = 0.9
+        borderLayer.strokeColor = NSColor.white.withAlphaComponent(0.13).cgColor
+
+        leftDotLayer.cornerRadius = 3.0
 
         refineButton.target = self
         refineButton.action = #selector(refineButtonTapped)
 
         addSubview(vfxBackground)
-        addSubview(shimmerView)
-        addSubview(borderGlowView)
-        addSubview(orbView)
-        addSubview(statusLabel)
-        addSubview(modeBadgeLabel)
-        addSubview(targetAppLabel)
-        addSubview(pipelineView)
-        addSubview(charBadgeLabel)
-        addSubview(lockIconView)
+        addSubview(stageCanvas)
+        layer?.addSublayer(borderLayer)
+        layer?.addSublayer(leftDotLayer)
+        addSubview(leftGlyphView)
+        addSubview(rightWhisperLabel)
         addSubview(textLabel)
-        addSubview(waveformView)
         addSubview(refineButton)
+
+        renderContent()
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            refineButton.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
-            borderGlowView.refreshAppearance()
-            modeBadgeLabel.refreshAppearance()
-            charBadgeLabel.refreshAppearance()
-        }
-    }
 
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         super.resizeSubviews(withOldSize: oldSize)
         layoutContent()
     }
 
-    private func layoutContent() {
-        let w = bounds.width
-        let h = bounds.height
-        let midY = h / 2
+    private var isDarkAppearance: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
 
-        vfxBackground.frame = bounds
-        shimmerView.frame = bounds
-        borderGlowView.frame = bounds
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateGlassBackdrop()
+        renderContent()
+        stageCanvas.needsDisplay = true
+    }
 
-        orbView.frame = NSRect(
-            x: Self.leftPad,
-            y: midY - Self.orbSize / 2,
-            width: Self.orbSize,
-            height: Self.orbSize
-        )
+    override func layout() {
+        super.layout()
+        layoutContent()
+    }
 
-        waveformView.frame = NSRect(
-            x: w - Self.rightPad - Self.waveformW,
-            y: midY - 17,
-            width: Self.waveformW,
-            height: 34
-        )
-
-        refineButton.frame = NSRect(
-            x: w - Self.rightPad - Self.refineButtonW,
-            y: midY - 13,
-            width: Self.refineButtonW,
-            height: 26
-        )
-
-        let rightExtra: CGFloat
-        if !refineButton.isHidden {
-            rightExtra = Self.refineButtonW + 10
-        } else if !waveformView.isHidden {
-            rightExtra = Self.waveformW + 10
+    private func updateGlassBackdrop() {
+        let dark = isDarkAppearance
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if dark {
+            glassTintLayer.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.09, alpha: 0.24).cgColor
         } else {
-            rightExtra = 0
+            glassTintLayer.backgroundColor = NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.16).cgColor
         }
+        CATransaction.commit()
 
-        let contentX = Self.leftPad + Self.orbSize + Self.orbGap
-        let maxContentW = max(60, w - contentX - Self.rightPad - rightExtra)
-
-        // Top row layout
-        let topY = midY + 5
-        var cursorX = contentX
-        let remainingTopWidth = { max(0, contentX + maxContentW - cursorX) }
-
-        let statusSize = statusLabel.attributedStringValue.size().width
-        let statusW = min(ceil(statusSize) + 4, remainingTopWidth())
-        statusLabel.frame = NSRect(x: cursorX, y: topY, width: statusW, height: 16)
-        cursorX += statusW
-
-        if !modeBadgeLabel.isHidden {
-            cursorX += 6
-            let badgeW = min(modeBadgeLabel.intrinsicWidth, max(0, remainingTopWidth()))
-            modeBadgeLabel.frame = NSRect(x: cursorX, y: topY - 1, width: badgeW, height: 18)
-            cursorX += badgeW
-        }
-
-        if !pipelineView.isHidden {
-            cursorX += 8
-            let pipeW = min(pipelineView.preferredWidth, max(0, remainingTopWidth()))
-            pipelineView.frame = NSRect(x: cursorX, y: topY - 1, width: pipeW, height: 18)
-            cursorX += pipeW
-        }
-
-        if !charBadgeLabel.isHidden {
-            cursorX += 6
-            let charW = min(charBadgeLabel.intrinsicWidth, max(0, remainingTopWidth()))
-            charBadgeLabel.frame = NSRect(x: cursorX, y: topY - 1, width: charW, height: 18)
-            cursorX += charW
-        }
-
-        if !targetAppLabel.isHidden {
-            cursorX += 6
-            targetAppLabel.frame = NSRect(x: cursorX, y: topY, width: max(0, remainingTopWidth()), height: 16)
-        }
-
-        // Bottom row layout
-        let bottomY = midY - 18
-        if !lockIconView.isHidden {
-            lockIconView.frame = NSRect(x: contentX, y: bottomY + 3, width: 12, height: 12)
-            textLabel.frame = NSRect(x: contentX + 16, y: bottomY, width: max(0, maxContentW - 16), height: 19)
+        if dark {
+            refineButton.contentTintColor = NSColor.white.withAlphaComponent(0.90)
+            refineButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.11).cgColor
+            refineButton.layer?.borderColor = NSColor.white.withAlphaComponent(0.20).cgColor
         } else {
-            textLabel.frame = NSRect(x: contentX, y: bottomY, width: maxContentW, height: 19)
+            refineButton.contentTintColor = NSColor(calibratedRed: 0.10, green: 0.13, blue: 0.18, alpha: 0.88)
+            refineButton.layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.20, alpha: 0.06).cgColor
+            refineButton.layer?.borderColor = NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.20, alpha: 0.14).cgColor
         }
     }
 
-    // MARK: - Updates
+    // MARK: - Public Updates
 
-    func updateLevel(_ level: Float) {
-        waveformView.updateLevel(level)
-        orbView.updateLevel(level)
-        borderGlowView.updateAudioLevel(level)
+    func updateSpectrum(_ spectrum: AudioEngine.VoiceSpectrum) {
+        currentAudioLevel = min(1.0, max(0.0, CGFloat(spectrum.level)))
+        stageCanvas.updateSpectrum(spectrum)
+        updateBorderAppearance()
     }
 
     func updateText(_ text: String) {
+        let hadPartial = hasRecordingPartialText
         rawTranscriptText = text
+        if currentMode == .recording && hadPartial != hasRecordingPartialText {
+            stageCanvas.setHasLivePartialText(hasRecordingPartialText)
+        }
         renderContent()
     }
 
@@ -542,44 +480,27 @@ private class ModernContentView: NSView {
         let lockChanged = metadata.isHandsFreeLocked != self.metadata.isHandsFreeLocked
         self.metadata = metadata
         if lockChanged && currentMode == .recording {
-            orbView.setHandsFreeLocked(metadata.isHandsFreeLocked)
+            stageCanvas.setHandsFreeLocked(metadata.isHandsFreeLocked)
         }
         renderContent()
     }
 
     func playLockInPulse() {
-        orbView.setHandsFreeLocked(true)
-        orbView.playLockBurst()
-        modeBadgeLabel.pulseAccent()
+        stageCanvas.setHandsFreeLocked(true)
+        stageCanvas.triggerLockBurst()
+        updateLeftAnchor()
+        updateBorderAppearance()
+        renderContent()
     }
 
     func setMode(_ mode: FloatingPanelMode) {
         currentMode = mode
         customStatusOverride = nil
-
-        orbView.setMode(mode, handsFreeLocked: metadata.isHandsFreeLocked)
-        borderGlowView.setMode(mode)
-        shimmerView.setMode(mode)
-
-        switch mode {
-        case .recording:
-            waveformView.isHidden = false
-            waveformView.startAnimating()
-            refineButton.isHidden = true
-        case .finalizing, .refining:
-            waveformView.stopAnimating()
-            waveformView.isHidden = true
-            refineButton.isHidden = true
-        case .delivered, .notice:
-            waveformView.stopAnimating()
-            waveformView.isHidden = true
-            refineButton.isHidden = true
-        case .result:
-            waveformView.stopAnimating()
-            waveformView.isHidden = true
-            refineButton.isHidden = false
-        }
-
+        stageCanvas.setMode(
+            mode,
+            handsFreeLocked: metadata.isHandsFreeLocked,
+            hasPartialText: hasRecordingPartialText
+        )
         renderContent()
     }
 
@@ -588,229 +509,378 @@ private class ModernContentView: NSView {
         refineButton.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: L10n.tr("floating.button.ai_refine.accessibility"))
         refineButton.toolTip = L10n.tr("floating.button.ai_refine.tooltip")
         refineButton.setAccessibilityLabel(L10n.tr("floating.button.ai_refine.accessibility"))
-        pipelineView.reloadLocalizedTitles()
         renderContent()
     }
 
-    func preferredTotalWidth() -> CGFloat {
-        let leftArea = Self.leftPad + Self.orbSize + Self.orbGap
-        var topW = ceil(statusLabel.attributedStringValue.size().width) + 4
-        if !modeBadgeLabel.isHidden {
-            topW += 6 + modeBadgeLabel.intrinsicWidth
-        }
-        if !pipelineView.isHidden {
-            topW += 8 + pipelineView.preferredWidth
-        }
-        if !charBadgeLabel.isHidden {
-            topW += 6 + charBadgeLabel.intrinsicWidth
-        }
-        if !targetAppLabel.isHidden {
-            let appW = (targetAppLabel.stringValue as NSString).size(withAttributes: [
-                .font: NSFont.systemFont(ofSize: 11.5, weight: .medium)
-            ]).width
-            topW += 6 + min(ceil(appW) + 4, 150)
-        }
-
-        var bottomW = (textLabel.stringValue as NSString).size(withAttributes: [
-            .font: textLabel.font ?? NSFont.systemFont(ofSize: 13, weight: .medium)
-        ]).width + 4
-        if !lockIconView.isHidden {
-            bottomW += 16
-        }
-
-        let rightExtra: CGFloat
-        if !refineButton.isHidden {
-            rightExtra = Self.refineButtonW + 10
-        } else if !waveformView.isHidden {
-            rightExtra = Self.waveformW + 10
-        } else {
-            rightExtra = 0
-        }
-
-        return leftArea + max(topW, bottomW) + rightExtra + Self.rightPad
-    }
-
-    private func renderContent() {
-        switch currentMode {
-        case .recording:
-            if let override = customStatusOverride, !override.isEmpty, metadata.elapsedClock == "00:00" {
-                statusLabel.stringValue = override
-            } else {
-                statusLabel.stringValue = metadata.elapsedClock
-            }
-            statusLabel.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
-            statusLabel.textColor = .labelColor
-
-            modeBadgeLabel.isHidden = false
-            modeBadgeLabel.configure(
-                text: L10n.tr(metadata.isHandsFreeLocked ? "floating.badge.handsfree" : "floating.badge.hold"),
-                tint: metadata.isHandsFreeLocked ? .systemRed : .secondaryLabelColor,
-                emphasized: metadata.isHandsFreeLocked
-            )
-
-            if let app = metadata.targetAppName, !app.isEmpty {
-                targetAppLabel.isHidden = false
-                targetAppLabel.stringValue = "→ \(app)"
-            } else {
-                targetAppLabel.isHidden = true
-            }
-
-            pipelineView.isHidden = true
-            charBadgeLabel.isHidden = true
-
-            if !rawTranscriptText.isEmpty {
-                lockIconView.isHidden = true
-                textLabel.font = .systemFont(ofSize: 13, weight: .medium)
-                textLabel.textColor = .labelColor
-                textLabel.stringValue = rawTranscriptText
-            } else {
-                configurePrivacySubtitle(includeEscHint: true)
-            }
-
-        case .finalizing:
-            statusLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-            statusLabel.textColor = .labelColor
-            statusLabel.stringValue = L10n.tr("floating.status.transcribing")
-            modeBadgeLabel.isHidden = true
-            targetAppLabel.isHidden = true
-            charBadgeLabel.isHidden = true
-
-            pipelineView.isHidden = false
-            pipelineView.configure(activeStage: 1, includeAIStage: metadata.usesAIStage)
-
-            if !rawTranscriptText.isEmpty {
-                lockIconView.isHidden = true
-                textLabel.font = .systemFont(ofSize: 13, weight: .medium)
-                textLabel.textColor = .labelColor
-                textLabel.stringValue = rawTranscriptText
-            } else {
-                lockIconView.isHidden = true
-                textLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
-                textLabel.textColor = .secondaryLabelColor
-                textLabel.stringValue = L10n.tr("floating.text.recognizing")
-            }
-
-        case .refining:
-            statusLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-            statusLabel.textColor = .labelColor
-            statusLabel.stringValue = L10n.tr("floating.status.refining")
-            modeBadgeLabel.isHidden = true
-            targetAppLabel.isHidden = true
-
-            pipelineView.isHidden = false
-            pipelineView.configure(activeStage: 2, includeAIStage: true)
-
-            if metadata.characterCount > 0 {
-                charBadgeLabel.isHidden = false
-                charBadgeLabel.configure(
-                    text: L10n.fmt("floating.meta.char_count", metadata.characterCount),
-                    tint: .systemPurple,
-                    emphasized: true
-                )
-            } else {
-                charBadgeLabel.isHidden = true
-            }
-
-            lockIconView.isHidden = true
-            textLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
-            textLabel.textColor = .labelColor
-            textLabel.stringValue = rawTranscriptText.isEmpty ? L10n.tr("floating.text.refining_detail") : rawTranscriptText
-
-        case .delivered:
-            statusLabel.font = .systemFont(ofSize: 12, weight: .semibold)
-            statusLabel.textColor = .systemGreen
-            let charText = L10n.fmt("floating.meta.char_count", max(1, metadata.characterCount))
-            let secText = String(format: "%.1fs", max(0.1, metadata.elapsedSeconds ?? 0.5))
-            if let app = metadata.targetAppName, !app.isEmpty {
-                statusLabel.stringValue = L10n.fmt("floating.delivered.summary", app, charText, secText)
-            } else {
-                statusLabel.stringValue = L10n.fmt("floating.delivered.summary_no_app", charText, secText)
-            }
-            modeBadgeLabel.isHidden = true
-            targetAppLabel.isHidden = true
-            pipelineView.isHidden = true
-            charBadgeLabel.isHidden = true
-            configurePrivacySubtitle(includeEscHint: false)
-
-        case .result:
-            statusLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
-            statusLabel.textColor = .secondaryLabelColor
-            statusLabel.stringValue = L10n.tr("floating.status.done")
-            modeBadgeLabel.isHidden = true
-            targetAppLabel.isHidden = true
-            pipelineView.isHidden = true
-            charBadgeLabel.isHidden = true
-            lockIconView.isHidden = true
-            textLabel.font = .systemFont(ofSize: 13, weight: .medium)
-            textLabel.textColor = .labelColor
-            textLabel.stringValue = rawTranscriptText
-
-        case .notice:
-            statusLabel.font = .systemFont(ofSize: 11.5, weight: .semibold)
-            statusLabel.textColor = .secondaryLabelColor
-            statusLabel.stringValue = customStatusOverride ?? L10n.tr("common.app_name")
-            modeBadgeLabel.isHidden = true
-            targetAppLabel.isHidden = true
-            pipelineView.isHidden = true
-            charBadgeLabel.isHidden = true
-            lockIconView.isHidden = true
-            textLabel.font = .systemFont(ofSize: 13, weight: .medium)
-            textLabel.textColor = .labelColor
-            textLabel.stringValue = rawTranscriptText
-        }
-
-        layoutContent()
-    }
-
-    private func configurePrivacySubtitle(includeEscHint: Bool) {
-        lockIconView.isHidden = false
-        let symbolName = metadata.isLocalPrivate ? "lock.fill" : "cloud.fill"
-        lockIconView.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)
-        lockIconView.contentTintColor = metadata.isLocalPrivate ? .systemGreen : .systemBlue
-
-        var parts = [metadata.engineBadge]
-        if !metadata.languageLabel.isEmpty {
-            parts.append(metadata.languageLabel)
-        }
-        if !metadata.styleLabel.isEmpty {
-            parts.append(metadata.styleLabel)
-        }
-        if includeEscHint {
-            parts.append(L10n.tr("floating.hint.esc_cancel"))
-        }
-
-        textLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
-        textLabel.textColor = .secondaryLabelColor
-        textLabel.stringValue = parts.joined(separator: " · ")
+    func stopAnimating() {
+        stageCanvas.stopAnimating()
     }
 
     func reset() {
         rawTranscriptText = ""
         customStatusOverride = nil
+        currentAudioLevel = 0
         textLabel.stringValue = ""
-        statusLabel.stringValue = ""
-        orbView.stopAnimating()
-        shimmerView.stopAnimating()
-        borderGlowView.stopAnimating()
-        pipelineView.stopAnimating()
-        waveformView.stopAnimating()
-        waveformView.isHidden = true
-        waveformView.updateLevel(0)
+        rightWhisperLabel.stringValue = ""
+        rightWhisperLabel.alphaValue = 0
+        leftGlyphView.isHidden = true
+        leftDotLayer.isHidden = true
+        rightWhisperLabel.isHidden = true
+        textLabel.isHidden = true
         refineButton.isHidden = true
-        modeBadgeLabel.isHidden = true
-        targetAppLabel.isHidden = true
-        pipelineView.isHidden = true
-        charBadgeLabel.isHidden = true
-        lockIconView.isHidden = true
+        stageCanvas.reset()
         layoutContent()
     }
 
-    func stopAnimating() {
-        orbView.stopAnimating()
-        shimmerView.stopAnimating()
-        borderGlowView.stopAnimating()
-        pipelineView.stopAnimating()
-        waveformView.stopAnimating()
+    // MARK: - Sizing
+
+    private var hasRecordingPartialText: Bool {
+        currentMode == .recording && !rawTranscriptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func preferredTotalWidth() -> CGFloat {
+        switch currentMode {
+        case .recording:
+            if hasRecordingPartialText {
+                let textW = ceil((rawTranscriptText as NSString).size(withAttributes: [
+                    .font: NSFont.systemFont(ofSize: 12, weight: .medium)
+                ]).width)
+                return min(Self.partialMaxWidth, max(Self.partialMinWidth, textW + 58))
+            }
+            return Self.recordingWidth
+
+        case .finalizing:
+            return Self.finalizingWidth
+
+        case .refining:
+            return Self.refiningWidth
+
+        case .delivered:
+            return Self.deliveredWidth
+
+        case .result:
+            let textW = ceil((textLabel.stringValue as NSString).size(withAttributes: [
+                .font: NSFont.systemFont(ofSize: 12.5, weight: .medium)
+            ]).width)
+            return min(Self.textMaxWidth, max(Self.textMinWidth, 30 + textW + 12 + Self.refineButtonW + 12))
+
+        case .notice:
+            let textW = ceil((textLabel.stringValue as NSString).size(withAttributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .medium)
+            ]).width)
+            return min(Self.textMaxWidth, max(Self.textMinWidth, 30 + textW + 18))
+        }
+    }
+
+    // MARK: - Rendering & Layout
+
+    private static func parseClockSeconds(_ clock: String) -> Int {
+        let parts = clock.split(separator: ":")
+        guard parts.count == 2,
+              let minutes = Int(parts[0]),
+              let seconds = Int(parts[1]) else {
+            return 0
+        }
+        return max(0, minutes * 60 + seconds)
+    }
+
+    private func setRightWhisperVisible(_ visible: Bool, animated: Bool) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !visible {
+            rightWhisperLabel.alphaValue = 0
+            rightWhisperLabel.isHidden = true
+            return
+        }
+
+        let wasHidden = rightWhisperLabel.isHidden || rightWhisperLabel.alphaValue < 0.05
+        rightWhisperLabel.isHidden = false
+        if !animated || reduceMotion || !wasHidden {
+            rightWhisperLabel.alphaValue = 1
+            return
+        }
+
+        rightWhisperLabel.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.24
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            rightWhisperLabel.animator().alphaValue = 1
+        }
+    }
+
+    private func renderContent() {
+        updateGlassBackdrop()
+        updateLeftAnchor()
+        updateBorderAppearance()
+
+        let dark = isDarkAppearance
+        let primaryTextColor = dark
+            ? NSColor.white.withAlphaComponent(0.94)
+            : NSColor(calibratedRed: 0.09, green: 0.11, blue: 0.15, alpha: 0.88)
+        let whisperTextColor = dark
+            ? NSColor.white.withAlphaComponent(0.44)
+            : NSColor(calibratedRed: 0.12, green: 0.15, blue: 0.20, alpha: 0.48)
+
+        switch currentMode {
+        case .recording:
+            stageCanvas.startAnimating()
+            refineButton.isHidden = true
+
+            if hasRecordingPartialText {
+                setRightWhisperVisible(false, animated: false)
+                textLabel.isHidden = false
+                textLabel.lineBreakMode = .byTruncatingHead
+                textLabel.font = .systemFont(ofSize: 12, weight: .medium)
+                textLabel.textColor = primaryTextColor
+                textLabel.stringValue = rawTranscriptText
+            } else {
+                textLabel.isHidden = true
+                let elapsedSeconds = Self.parseClockSeconds(metadata.elapsedClock)
+                let shouldRevealTimer = elapsedSeconds >= 4
+                rightWhisperLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+                rightWhisperLabel.textColor = whisperTextColor
+                if let override = customStatusOverride, !override.isEmpty, metadata.elapsedClock == "00:00" {
+                    rightWhisperLabel.stringValue = override
+                } else {
+                    rightWhisperLabel.stringValue = metadata.elapsedClock
+                }
+                setRightWhisperVisible(shouldRevealTimer, animated: true)
+            }
+
+        case .finalizing:
+            stageCanvas.startAnimating()
+            textLabel.isHidden = true
+            refineButton.isHidden = true
+            rightWhisperLabel.font = .systemFont(ofSize: 10, weight: .medium)
+            rightWhisperLabel.textColor = whisperTextColor
+            rightWhisperLabel.stringValue = L10n.tr("floating.stage.transcribe")
+            setRightWhisperVisible(true, animated: false)
+
+        case .refining:
+            stageCanvas.startAnimating()
+            textLabel.isHidden = true
+            refineButton.isHidden = true
+            rightWhisperLabel.font = .systemFont(ofSize: 10, weight: .medium)
+            rightWhisperLabel.textColor = whisperTextColor
+            rightWhisperLabel.stringValue = L10n.tr("floating.stage.refine")
+            setRightWhisperVisible(true, animated: false)
+
+        case .delivered:
+            stageCanvas.startAnimating()
+            setRightWhisperVisible(false, animated: false)
+            refineButton.isHidden = true
+            textLabel.isHidden = false
+            textLabel.font = .systemFont(ofSize: 12, weight: .medium)
+            textLabel.textColor = primaryTextColor
+            let count = max(1, metadata.characterCount)
+            textLabel.stringValue = L10n.fmt("floating.meta.char_count", count)
+
+        case .result:
+            stageCanvas.stopAnimatingForStaticOverlay()
+            setRightWhisperVisible(false, animated: false)
+            textLabel.isHidden = false
+            textLabel.lineBreakMode = .byTruncatingTail
+            textLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
+            textLabel.textColor = primaryTextColor
+            textLabel.stringValue = rawTranscriptText
+            refineButton.isHidden = false
+
+        case .notice:
+            stageCanvas.stopAnimatingForStaticOverlay()
+            setRightWhisperVisible(false, animated: false)
+            refineButton.isHidden = true
+            textLabel.isHidden = false
+            textLabel.lineBreakMode = .byTruncatingTail
+            textLabel.font = .systemFont(ofSize: 12, weight: .medium)
+            textLabel.textColor = primaryTextColor
+            textLabel.stringValue = rawTranscriptText
+        }
+
+        layoutContent()
+    }
+
+    private func updateLeftAnchor() {
+        leftDotLayer.removeAnimation(forKey: "dotBreath")
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let dark = isDarkAppearance
+
+        switch currentMode {
+        case .recording:
+            let recordRed = dark
+                ? NSColor(calibratedRed: 1.0, green: 0.33, blue: 0.29, alpha: 0.94)
+                : NSColor(calibratedRed: 0.90, green: 0.22, blue: 0.20, alpha: 0.94)
+            if metadata.isHandsFreeLocked {
+                leftDotLayer.isHidden = true
+                leftGlyphView.isHidden = false
+                leftGlyphView.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)
+                leftGlyphView.contentTintColor = recordRed
+            } else {
+                leftGlyphView.isHidden = true
+                leftDotLayer.isHidden = false
+                leftDotLayer.backgroundColor = recordRed.cgColor
+                if !reduceMotion {
+                    let pulse = CABasicAnimation(keyPath: "opacity")
+                    pulse.fromValue = 0.55
+                    pulse.toValue = 1.0
+                    pulse.duration = 0.85
+                    pulse.autoreverses = true
+                    pulse.repeatCount = .infinity
+                    leftDotLayer.add(pulse, forKey: "dotBreath")
+                }
+            }
+
+        case .finalizing:
+            leftGlyphView.isHidden = true
+            leftDotLayer.isHidden = false
+            leftDotLayer.backgroundColor = (dark
+                ? NSColor(calibratedRed: 0.74, green: 0.90, blue: 0.99, alpha: 0.88)
+                : NSColor(calibratedRed: 0.01, green: 0.52, blue: 0.78, alpha: 0.90)
+            ).cgColor
+            if !reduceMotion {
+                let pulse = CABasicAnimation(keyPath: "opacity")
+                pulse.fromValue = 0.48
+                pulse.toValue = 1.0
+                pulse.duration = 0.75
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                leftDotLayer.add(pulse, forKey: "dotBreath")
+            }
+
+        case .refining:
+            leftDotLayer.isHidden = true
+            leftGlyphView.isHidden = false
+            leftGlyphView.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
+            leftGlyphView.contentTintColor = dark
+                ? NSColor(calibratedRed: 0.65, green: 0.71, blue: 0.99, alpha: 0.92)
+                : NSColor(calibratedRed: 0.31, green: 0.27, blue: 0.90, alpha: 0.92)
+
+        case .delivered:
+            leftDotLayer.isHidden = true
+            leftGlyphView.isHidden = true
+
+        case .result:
+            leftGlyphView.isHidden = true
+            leftDotLayer.isHidden = false
+            leftDotLayer.backgroundColor = (dark
+                ? NSColor(calibratedRed: 0.20, green: 0.83, blue: 0.60, alpha: 0.94)
+                : NSColor(calibratedRed: 0.02, green: 0.59, blue: 0.41, alpha: 0.94)
+            ).cgColor
+
+        case .notice:
+            leftDotLayer.isHidden = true
+            leftGlyphView.isHidden = false
+            leftGlyphView.image = NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: nil)
+            leftGlyphView.contentTintColor = dark
+                ? NSColor(calibratedRed: 0.98, green: 0.75, blue: 0.14, alpha: 0.95)
+                : NSColor(calibratedRed: 0.85, green: 0.47, blue: 0.02, alpha: 0.95)
+        }
+    }
+
+    private func updateBorderAppearance() {
+        let dark = isDarkAppearance
+        let boosted = currentAudioLevel > 0 ? min(1.0, pow(min(1.0, currentAudioLevel * 3.4), 0.54)) : 0
+        let color: NSColor
+        if dark {
+            switch currentMode {
+            case .recording:
+                color = NSColor(calibratedRed: 0.76, green: 0.90, blue: 1.0, alpha: 0.14 + boosted * 0.14)
+            case .finalizing:
+                color = NSColor(calibratedRed: 0.74, green: 0.90, blue: 0.99, alpha: 0.24)
+            case .refining:
+                color = NSColor(calibratedRed: 0.65, green: 0.71, blue: 0.99, alpha: 0.24)
+            case .delivered:
+                color = NSColor(calibratedRed: 0.24, green: 0.84, blue: 0.62, alpha: 0.34)
+            case .notice:
+                color = NSColor(calibratedRed: 0.98, green: 0.75, blue: 0.14, alpha: 0.34)
+            case .result:
+                color = NSColor.white.withAlphaComponent(0.16)
+            }
+        } else {
+            switch currentMode {
+            case .recording:
+                color = NSColor(calibratedRed: 0.06, green: 0.12, blue: 0.22, alpha: 0.10 + boosted * 0.12)
+            case .finalizing:
+                color = NSColor(calibratedRed: 0.01, green: 0.52, blue: 0.78, alpha: 0.22)
+            case .refining:
+                color = NSColor(calibratedRed: 0.31, green: 0.27, blue: 0.90, alpha: 0.22)
+            case .delivered:
+                color = NSColor(calibratedRed: 0.02, green: 0.59, blue: 0.41, alpha: 0.30)
+            case .notice:
+                color = NSColor(calibratedRed: 0.85, green: 0.47, blue: 0.02, alpha: 0.38)
+            case .result:
+                color = NSColor(calibratedRed: 0.06, green: 0.12, blue: 0.22, alpha: 0.12)
+            }
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        borderLayer.strokeColor = color.cgColor
+        CATransaction.commit()
+    }
+
+    private func layoutContent() {
+        let w = bounds.width
+        let h = bounds.height
+        let midY = h / 2
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        vfxBackground.frame = bounds
+        glassTintLayer.frame = bounds
+        stageCanvas.frame = bounds
+
+        let borderInset = bounds.insetBy(dx: 0.5, dy: 0.5)
+        borderLayer.frame = bounds
+        borderLayer.path = CGPath(
+            roundedRect: borderInset,
+            cornerWidth: FloatingPanel.cornerRadius - 0.5,
+            cornerHeight: FloatingPanel.cornerRadius - 0.5,
+            transform: nil
+        )
+
+        let dotSize: CGFloat = (currentMode == .result || currentMode == .notice) ? 6.5 : 6.0
+        leftDotLayer.cornerRadius = dotSize / 2
+        leftDotLayer.frame = CGRect(x: 15 - dotSize / 2, y: midY - dotSize / 2, width: dotSize, height: dotSize)
+        CATransaction.commit()
+
+        let glyphSize: CGFloat
+        let glyphX: CGFloat
+        if currentMode == .notice {
+            glyphSize = 12.0
+            glyphX = 10.0
+        } else if currentMode == .refining {
+            glyphSize = 10.5
+            glyphX = 10.5
+        } else {
+            glyphSize = 10.0
+            glyphX = 10.5
+        }
+        leftGlyphView.frame = NSRect(x: glyphX, y: midY - glyphSize / 2, width: glyphSize, height: glyphSize)
+        rightWhisperLabel.frame = NSRect(x: max(20, w - 45), y: midY - 6.5, width: 34, height: 13)
+
+        switch currentMode {
+        case .recording where hasRecordingPartialText:
+            textLabel.frame = NSRect(x: 28, y: h - 20, width: max(60, w - 44), height: 15)
+
+        case .delivered:
+            let textW = ceil((textLabel.stringValue as NSString).size(withAttributes: [
+                .font: textLabel.font ?? NSFont.systemFont(ofSize: 12, weight: .medium)
+            ]).width) + 2
+            let checkW: CGFloat = 15
+            let gap: CGFloat = 6
+            let clusterW = checkW + gap + textW
+            let clusterStartX = (w - clusterW) / 2
+            stageCanvas.setDeliveredCheckCenter(CGPoint(x: clusterStartX + checkW / 2, y: midY))
+            textLabel.frame = NSRect(x: clusterStartX + checkW + gap, y: midY - 8, width: textW, height: 16)
+
+        case .result:
+            refineButton.frame = NSRect(x: w - 10 - Self.refineButtonW, y: midY - 12, width: Self.refineButtonW, height: 24)
+            textLabel.frame = NSRect(x: 28, y: midY - 8.5, width: max(60, w - 28 - Self.refineButtonW - 18), height: 17)
+
+        case .notice:
+            textLabel.frame = NSRect(x: 28, y: midY - 8, width: max(60, w - 42), height: 16)
+
+        default:
+            break
+        }
     }
 
     @objc private func refineButtonTapped() {
@@ -818,645 +888,1015 @@ private class ModernContentView: NSView {
     }
 }
 
-// MARK: - AnimatedGlowBorderView
+// MARK: - AcousticParticleStageView
 
-private class AnimatedGlowBorderView: NSView {
-    private let gradientLayer = CAGradientLayer()
-    private let maskLayer = CAShapeLayer()
-    private var currentMode: FloatingPanelMode = .notice
+/// Direction 2: 110-particle conservation-of-matter Acoustic Stream (`212x46pt`).
+/// Act 1 (Recording): Unpinned glowing river of 3-band particles that stretch into comet trails when speaking.
+/// Act 2 (Finalizing): Horizontal photon stream swept by a white-cyan optical scanning wavefront.
+/// Act 3 (Refining): Particles physically flock into 5 glowing word clusters brushed by a warm champagne cursor.
+/// Act 4 (Delivered): Particles drift upward into emerald stardust while a crisp emerald ✓ draws.
+private final class AcousticParticleStageView: NSView {
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        gradientLayer.type = .axial
-        gradientLayer.startPoint = CGPoint(x: 0, y: 0.5)
-        gradientLayer.endPoint = CGPoint(x: 1, y: 0.5)
+    private struct RGBColor {
+        let r: CGFloat
+        let g: CGFloat
+        let b: CGFloat
+        let a: CGFloat
 
-        maskLayer.fillColor = NSColor.clear.cgColor
-        maskLayer.strokeColor = NSColor.white.cgColor
-        maskLayer.lineWidth = 1.6
-
-        layer?.addSublayer(gradientLayer)
-        layer?.mask = maskLayer
-        applyColors(for: .notice)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func layout() {
-        super.layout()
-        let maxSide = max(bounds.width, bounds.height) * 1.4
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        gradientLayer.bounds = CGRect(x: 0, y: 0, width: maxSide, height: maxSide)
-        gradientLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        let inset = bounds.insetBy(dx: 0.8, dy: 0.8)
-        maskLayer.frame = bounds
-        maskLayer.path = CGPath(
-            roundedRect: inset,
-            cornerWidth: FloatingPanel.cornerRadius - 0.8,
-            cornerHeight: FloatingPanel.cornerRadius - 0.8,
-            transform: nil
-        )
-        CATransaction.commit()
-    }
-
-    func setMode(_ mode: FloatingPanelMode) {
-        currentMode = mode
-        applyColors(for: mode)
-        updateRotation(for: mode)
-    }
-
-    func updateAudioLevel(_ level: Float) {
-        guard currentMode == .recording else { return }
-        let clamped = min(1.0, max(0.0, CGFloat(level)))
-        gradientLayer.opacity = Float(0.55 + clamped * 0.42)
-    }
-
-    func refreshAppearance() {
-        applyColors(for: currentMode)
-    }
-
-    func stopAnimating() {
-        gradientLayer.removeAnimation(forKey: "spin")
-    }
-
-    private func applyColors(for mode: FloatingPanelMode) {
-        switch mode {
-        case .recording:
-            gradientLayer.colors = [
-                NSColor.systemRed.withAlphaComponent(0.85).cgColor,
-                NSColor.systemOrange.withAlphaComponent(0.75).cgColor,
-                NSColor.systemPink.withAlphaComponent(0.85).cgColor,
-            ]
-            gradientLayer.opacity = 0.72
-        case .finalizing:
-            gradientLayer.colors = [
-                NSColor.systemTeal.withAlphaComponent(0.88).cgColor,
-                NSColor.systemCyan.withAlphaComponent(0.92).cgColor,
-                NSColor.systemBlue.withAlphaComponent(0.75).cgColor,
-            ]
-            gradientLayer.opacity = 0.88
-        case .refining:
-            gradientLayer.colors = [
-                NSColor.systemPurple.withAlphaComponent(0.95).cgColor,
-                NSColor.systemIndigo.withAlphaComponent(0.90).cgColor,
-                NSColor.systemCyan.withAlphaComponent(0.92).cgColor,
-                NSColor.systemPink.withAlphaComponent(0.88).cgColor,
-            ]
-            gradientLayer.opacity = 0.92
-        case .delivered, .result:
-            gradientLayer.colors = [
-                NSColor.systemGreen.withAlphaComponent(0.85).cgColor,
-                NSColor.systemMint.withAlphaComponent(0.75).cgColor,
-            ]
-            gradientLayer.opacity = 0.78
-        case .notice:
-            gradientLayer.colors = [
-                NSColor.separatorColor.withAlphaComponent(0.55).cgColor,
-                NSColor.separatorColor.withAlphaComponent(0.35).cgColor,
-            ]
-            gradientLayer.opacity = 0.65
+        func cgColor(alphaScale: CGFloat = 1.0) -> CGColor {
+            NSColor(calibratedRed: r, green: g, blue: b, alpha: a * alphaScale).cgColor
         }
-    }
 
-    private func updateRotation(for mode: FloatingPanelMode) {
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard !reduceMotion, (mode == .finalizing || mode == .refining) else {
-            gradientLayer.removeAnimation(forKey: "spin")
-            return
+        static func lerp(_ c0: RGBColor, _ c1: RGBColor, _ t: CGFloat) -> RGBColor {
+            let k = min(1.0, max(0.0, t))
+            return RGBColor(
+                r: c0.r + (c1.r - c0.r) * k,
+                g: c0.g + (c1.g - c0.g) * k,
+                b: c0.b + (c1.b - c0.b) * k,
+                a: c0.a + (c1.a - c0.a) * k
+            )
         }
-        let duration: CFTimeInterval = mode == .refining ? 2.4 : 3.2
-        if gradientLayer.animation(forKey: "spin") == nil {
-            let rot = CABasicAnimation(keyPath: "transform.rotation.z")
-            rot.fromValue = 0
-            rot.toValue = Double.pi * 2
-            rot.duration = duration
-            rot.repeatCount = .infinity
-            rot.isRemovedOnCompletion = false
-            gradientLayer.add(rot, forKey: "spin")
-        }
-    }
-}
 
-// MARK: - ShimmerSweepView
-
-private class ShimmerSweepView: NSView {
-    private let beamLayer = CAGradientLayer()
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        beamLayer.startPoint = CGPoint(x: 0, y: 0.5)
-        beamLayer.endPoint = CGPoint(x: 1, y: 0.5)
-        beamLayer.locations = [0, 0.5, 1]
-        beamLayer.isHidden = true
-        layer?.addSublayer(beamLayer)
+        static let pureWhite = RGBColor(r: 1.0, g: 1.0, b: 1.0, a: 1.0)
     }
 
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override func layout() {
-        super.layout()
-        beamLayer.frame = CGRect(x: -bounds.width * 0.4, y: 0, width: bounds.width * 0.45, height: bounds.height)
+    private enum ParticleLayer {
+        case low
+        case mid
+        case high
     }
 
-    func setMode(_ mode: FloatingPanelMode) {
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard !reduceMotion, (mode == .finalizing || mode == .refining) else {
-            stopAnimating()
-            return
-        }
-        let tint: NSColor = mode == .refining ? .systemPurple : .systemCyan
-        beamLayer.colors = [
-            NSColor.clear.cgColor,
-            tint.withAlphaComponent(0.14).cgColor,
-            NSColor.clear.cgColor,
-        ]
-        beamLayer.isHidden = false
-        beamLayer.removeAnimation(forKey: "sweep")
-
-        let anim = CABasicAnimation(keyPath: "position.x")
-        anim.fromValue = -bounds.width * 0.25
-        anim.toValue = bounds.width * 1.25
-        anim.duration = mode == .refining ? 1.35 : 1.7
-        anim.repeatCount = .infinity
-        anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        anim.isRemovedOnCompletion = false
-        beamLayer.add(anim, forKey: "sweep")
+    private struct StreamParticle {
+        var uX: CGFloat
+        let speed: CGFloat
+        let radius: CGFloat
+        let scatterY: CGFloat
+        let phase: CGFloat
+        let layer: ParticleLayer
+        let colorMix: CGFloat
+        let clusterIndex: Int
+        let localClusterT: CGFloat
+        var lastX: CGFloat
+        var lastY: CGFloat
     }
 
-    func stopAnimating() {
-        beamLayer.removeAnimation(forKey: "sweep")
-        beamLayer.isHidden = true
-    }
-}
+    // Golden-Middle High-Tech Palette (Glacier-Cyan / Ice-Sky / Deep Cobalt-Indigo)
+    private static let glacierCyan = RGBColor(r: 0.22, g: 0.74, b: 0.97, a: 1.0)    // #38BDF8
+    private static let iceSky = RGBColor(r: 0.49, g: 0.83, b: 0.99, a: 1.0)         // #7DD3FC
+    private static let iceBlue = RGBColor(r: 0.73, g: 0.90, b: 0.99, a: 1.0)        // #BAE6FD
+    private static let cobaltIndigo = RGBColor(r: 0.39, g: 0.40, b: 0.95, a: 1.0)   // #6366F1
+    private static let indigoLight = RGBColor(r: 0.51, g: 0.55, b: 0.97, a: 1.0)    // #818CF8
+    private static let periwinkle = RGBColor(r: 0.65, g: 0.71, b: 0.99, a: 1.0)     // #A5B4FC
+    private static let lavenderIce = RGBColor(r: 0.88, g: 0.91, b: 1.00, a: 1.0)    // #E0E7FF
+    private static let silverIce = RGBColor(r: 0.76, g: 0.90, b: 1.00, a: 1.0)      // #C2E5FF
+    private static let iceCursor = RGBColor(r: 0.88, g: 0.95, b: 1.00, a: 1.0)      // #E0F2FE
+    private static let mintWhite = RGBColor(r: 0.43, g: 0.91, b: 0.72, a: 1.0)      // #6EE7B7
+    private static let softMint = RGBColor(r: 0.65, g: 0.95, b: 0.82, a: 1.0)       // #A7F3D0
+    private static let crispEmerald = RGBColor(r: 0.24, g: 0.84, b: 0.62, a: 1.0)
 
-// MARK: - AcousticOrbView
+    // Light-Mode Adaptive Optical Palette (Cool Sapphire / Deep Azure / Royal Indigo)
+    private static let lightSapphire = RGBColor(r: 0.01, g: 0.52, b: 0.78, a: 1.0)  // #0284C7
+    private static let lightCerulean = RGBColor(r: 0.05, g: 0.65, b: 0.91, a: 1.0)  // #0EA5E9
+    private static let lightRoyal = RGBColor(r: 0.15, g: 0.39, b: 0.92, a: 1.0)     // #2563EB
+    private static let lightDeepAzure = RGBColor(r: 0.00, g: 0.38, b: 0.78, a: 1.0) // #0061C7
+    private static let lightIndigo = RGBColor(r: 0.31, g: 0.27, b: 0.90, a: 1.0)    // #4F46E5
+    private static let lightCursorInk = RGBColor(r: 0.22, g: 0.19, b: 0.64, a: 1.0) // #3730A3
+    private static let lightEmerald = RGBColor(r: 0.02, g: 0.59, b: 0.41, a: 1.0)   // #059669
+    private static let lightJade = RGBColor(r: 0.06, g: 0.73, b: 0.51, a: 1.0)      // #10B981
 
-private class AcousticOrbView: NSView {
-    private let rippleLayer = CALayer()
-    private let lockRingLayer = CAShapeLayer()
-    private let orbitLayer = CAShapeLayer()
-    private let coreLayer = CAGradientLayer()
-    private let symbolView = NSImageView()
-    private var currentMode: FloatingPanelMode = .notice
+    private let particleCount = 75
+    private let wordClusterCount = 5
+    private let wordRatios: [CGFloat] = [0.15, 0.23, 0.13, 0.22, 0.15] // sum = 0.88, gaps = 0.12
+    private var particles: [StreamParticle] = []
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
+    private var timer: Timer?
+    private var lastTickTime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    private var totalTime: CGFloat = 0
+    private var waveScroll: CGFloat = 0
 
-        rippleLayer.backgroundColor = NSColor.systemRed.withAlphaComponent(0.28).cgColor
-        rippleLayer.opacity = 0
-        layer?.addSublayer(rippleLayer)
+    // Continuous morph parameters
+    private var targetMode: FloatingPanelMode = .recording
+    private var t01: CGFloat = 0 // 0: Recording river -> 1: Finalizing photon stream
+    private var t12: CGFloat = 0 // 0: Finalizing -> 1: Refining 5 word-clusters
+    private var t23: CGFloat = 0 // 0: Pre-delivery -> 1: Delivered emerald stardust + check
+    private var deliveredFromRefining = false
 
-        lockRingLayer.fillColor = NSColor.clear.cgColor
-        lockRingLayer.strokeColor = NSColor.systemOrange.withAlphaComponent(0.95).cgColor
-        lockRingLayer.lineWidth = 2.0
-        lockRingLayer.isHidden = true
-        layer?.addSublayer(lockRingLayer)
+    // 3-band speech-calibrated envelope
+    private var rawSpectrum = AudioEngine.VoiceSpectrum.silent
+    private var displayLevel: CGFloat = 0
+    private var displayLow: CGFloat = 0
+    private var displayMid: CGFloat = 0
+    private var displayHigh: CGFloat = 0
 
-        orbitLayer.fillColor = NSColor.clear.cgColor
-        orbitLayer.strokeColor = NSColor.systemCyan.cgColor
-        orbitLayer.lineWidth = 2.2
-        orbitLayer.lineCap = .round
-        orbitLayer.strokeStart = 0
-        orbitLayer.strokeEnd = 0.68
-        orbitLayer.isHidden = true
-        layer?.addSublayer(orbitLayer)
+    private var hasLivePartialText = false
+    private var handsFreeLocked = false
 
-        coreLayer.startPoint = CGPoint(x: 0, y: 1)
-        coreLayer.endPoint = CGPoint(x: 1, y: 0)
-        layer?.addSublayer(coreLayer)
+    private var lockBurstElapsed: CGFloat = -1
+    private let lockBurstDuration: CGFloat = 0.42
 
-        symbolView.imageScaling = .scaleProportionallyDown
-        symbolView.contentTintColor = .white
-        addSubview(symbolView)
-    }
+    private var deliveredElapsed: CGFloat = 0
+    private var deliveredCheckCenter: CGPoint = .zero
 
-    required init?(coder: NSCoder) { fatalError() }
+    private var scanPhase: CGFloat = 0
+    private var refineCursorPhase: CGFloat = 0
 
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-
-        rippleLayer.bounds = bounds
-        rippleLayer.position = center
-        rippleLayer.cornerRadius = bounds.width / 2
-
-        lockRingLayer.bounds = bounds
-        lockRingLayer.position = center
-        lockRingLayer.path = CGPath(ellipseIn: bounds.insetBy(dx: 1.5, dy: 1.5), transform: nil)
-
-        orbitLayer.bounds = bounds
-        orbitLayer.position = center
-        orbitLayer.path = CGPath(ellipseIn: bounds.insetBy(dx: 2.0, dy: 2.0), transform: nil)
-
-        let coreBounds = bounds.insetBy(dx: 5.5, dy: 5.5)
-        coreLayer.bounds = CGRect(origin: .zero, size: coreBounds.size)
-        coreLayer.position = center
-        coreLayer.cornerRadius = coreBounds.width / 2
-
-        symbolView.frame = bounds.insetBy(dx: 9, dy: 9)
-        CATransaction.commit()
+    private var shouldReduceMotion: Bool {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    func setMode(_ mode: FloatingPanelMode, handsFreeLocked: Bool) {
-        currentMode = mode
-        orbitLayer.removeAnimation(forKey: "orbit")
-        coreLayer.removeAnimation(forKey: "breathe")
-
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-
-        switch mode {
-        case .recording:
-            orbitLayer.isHidden = true
-            lockRingLayer.isHidden = !handsFreeLocked
-            rippleLayer.opacity = 0.65
-            coreLayer.colors = [NSColor.systemRed.cgColor, NSColor.systemOrange.cgColor]
-            symbolView.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)
-            symbolView.contentTintColor = .white
-
-        case .finalizing:
-            lockRingLayer.isHidden = true
-            rippleLayer.opacity = 0
-            orbitLayer.isHidden = false
-            orbitLayer.strokeColor = NSColor.systemCyan.cgColor
-            coreLayer.colors = [NSColor.systemTeal.cgColor, NSColor.systemBlue.cgColor]
-            symbolView.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
-            symbolView.contentTintColor = .white
-            if !reduceMotion {
-                let rot = CABasicAnimation(keyPath: "transform.rotation.z")
-                rot.fromValue = 0
-                rot.toValue = Double.pi * 2
-                rot.duration = 1.05
-                rot.repeatCount = .infinity
-                rot.isRemovedOnCompletion = false
-                orbitLayer.add(rot, forKey: "orbit")
-            }
-
-        case .refining:
-            lockRingLayer.isHidden = true
-            rippleLayer.opacity = 0
-            orbitLayer.isHidden = false
-            orbitLayer.strokeColor = NSColor.systemPurple.cgColor
-            coreLayer.colors = [NSColor.systemPurple.cgColor, NSColor.systemIndigo.cgColor]
-            symbolView.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-            symbolView.contentTintColor = .white
-            if !reduceMotion {
-                let rot = CABasicAnimation(keyPath: "transform.rotation.z")
-                rot.fromValue = 0
-                rot.toValue = Double.pi * 2
-                rot.duration = 1.5
-                rot.repeatCount = .infinity
-                rot.isRemovedOnCompletion = false
-                orbitLayer.add(rot, forKey: "orbit")
-
-                let pulse = CABasicAnimation(keyPath: "transform.scale")
-                pulse.fromValue = 0.94
-                pulse.toValue = 1.08
-                pulse.duration = 0.85
-                pulse.autoreverses = true
-                pulse.repeatCount = .infinity
-                pulse.isRemovedOnCompletion = false
-                coreLayer.add(pulse, forKey: "breathe")
-            }
-
-        case .delivered:
-            lockRingLayer.isHidden = true
-            orbitLayer.isHidden = true
-            rippleLayer.opacity = 0
-            coreLayer.colors = [NSColor.systemGreen.cgColor, NSColor.systemMint.cgColor]
-            symbolView.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
-            symbolView.contentTintColor = .white
-            if !reduceMotion {
-                let pop = CAKeyframeAnimation(keyPath: "transform.scale")
-                pop.values = [0.7, 1.15, 1.0]
-                pop.duration = 0.24
-                coreLayer.add(pop, forKey: "pop")
-            }
-
-        case .result:
-            lockRingLayer.isHidden = true
-            orbitLayer.isHidden = true
-            rippleLayer.opacity = 0
-            coreLayer.colors = [NSColor.controlAccentColor.cgColor, NSColor.systemBlue.cgColor]
-            symbolView.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
-            symbolView.contentTintColor = .white
-
-        case .notice:
-            lockRingLayer.isHidden = true
-            orbitLayer.isHidden = true
-            rippleLayer.opacity = 0
-            coreLayer.colors = [NSColor.secondaryLabelColor.withAlphaComponent(0.6).cgColor, NSColor.tertiaryLabelColor.cgColor]
-            symbolView.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)
-            symbolView.contentTintColor = .white
-        }
+    private var isDarkAppearance: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
 
-    func setHandsFreeLocked(_ locked: Bool) {
-        guard currentMode == .recording else { return }
-        lockRingLayer.isHidden = !locked
-    }
-
-    func playLockBurst() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let ringScale = CAKeyframeAnimation(keyPath: "transform.scale")
-        ringScale.values = [1.45, 0.95, 1.0]
-        ringScale.duration = 0.26
-        lockRingLayer.add(ringScale, forKey: "lockBurst")
-    }
-
-    func updateLevel(_ level: Float) {
-        guard currentMode == .recording else { return }
-        let clamped = min(1.0, max(0.0, CGFloat(level)))
-        let rippleScale = 1.0 + clamped * 0.55
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.08)
-        rippleLayer.transform = CATransform3DMakeScale(rippleScale, rippleScale, 1)
-        rippleLayer.opacity = Float(0.25 + clamped * 0.65)
-        CATransaction.commit()
-    }
-
-    func stopAnimating() {
-        orbitLayer.removeAnimation(forKey: "orbit")
-        coreLayer.removeAnimation(forKey: "breathe")
-        rippleLayer.opacity = 0
-    }
-}
-
-// MARK: - PillBadgeLabel
-
-private class PillBadgeLabel: NSTextField {
-    private var tint: NSColor = .secondaryLabelColor
-    private var emphasized = false
-
-    init() {
-        super.init(frame: .zero)
-        isEditable = false
-        isSelectable = false
-        isBezeled = false
-        drawsBackground = false
-        alignment = .center
-        font = .systemFont(ofSize: 10.5, weight: .semibold)
-        wantsLayer = true
-        layer?.cornerRadius = 7
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    var intrinsicWidth: CGFloat {
-        let w = (stringValue as NSString).size(withAttributes: [
-            .font: font ?? NSFont.systemFont(ofSize: 10.5, weight: .semibold)
-        ]).width
-        return ceil(w) + 14
-    }
-
-    func configure(text: String, tint: NSColor, emphasized: Bool) {
-        self.stringValue = text
-        self.tint = tint
-        self.emphasized = emphasized
-        refreshAppearance()
-    }
-
-    func refreshAppearance() {
-        textColor = emphasized ? tint : .secondaryLabelColor
-        layer?.backgroundColor = tint.withAlphaComponent(emphasized ? 0.16 : 0.12).cgColor
-    }
-
-    func pulseAccent() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.values = [0.4, 1.0, 0.75, 1.0]
-        fade.duration = 0.28
-        layer?.add(fade, forKey: "pulse")
-    }
-}
-
-// MARK: - PipelineProgressView
-
-private class PipelineProgressView: NSView {
-    private let stageLabels: [NSTextField] = [
-        NSTextField(labelWithString: ""),
-        NSTextField(labelWithString: ""),
-        NSTextField(labelWithString: ""),
-    ]
-    private let dotLayers: [CALayer] = [CALayer(), CALayer(), CALayer()]
-    private let connectors: [CALayer] = [CALayer(), CALayer()]
-    private var includeAI = true
-    private var activeIndex = 1
-
-    var preferredWidth: CGFloat {
-        let count = includeAI ? 3 : 2
-        var total: CGFloat = 0
-        for i in 0..<count {
-            let textW = (stageLabels[i].stringValue as NSString).size(withAttributes: [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .medium)
-            ]).width
-            total += 8 + ceil(textW) + (i < count - 1 ? 14 : 0)
-        }
-        return max(88, total + 4)
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        for connector in connectors {
-            connector.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
-            layer?.addSublayer(connector)
-        }
-        for i in 0..<3 {
-            dotLayers[i].cornerRadius = 3
-            layer?.addSublayer(dotLayers[i])
-
-            stageLabels[i].font = .systemFont(ofSize: 10.5, weight: .medium)
-            stageLabels[i].lineBreakMode = .byClipping
-            addSubview(stageLabels[i])
-        }
-        reloadLocalizedTitles()
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    func reloadLocalizedTitles() {
-        stageLabels[0].stringValue = L10n.tr("floating.stage.record")
-        stageLabels[1].stringValue = L10n.tr("floating.stage.transcribe")
-        stageLabels[2].stringValue = L10n.tr("floating.stage.refine")
-        needsLayout = true
-    }
-
-    func configure(activeStage: Int, includeAIStage: Bool) {
-        activeIndex = activeStage
-        includeAI = includeAIStage
-        stageLabels[2].isHidden = !includeAIStage
-        dotLayers[2].isHidden = !includeAIStage
-        connectors[1].isHidden = !includeAIStage
-
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        for i in 0..<3 {
-            dotLayers[i].removeAnimation(forKey: "dotPulse")
-            if i < activeStage {
-                dotLayers[i].backgroundColor = NSColor.systemGreen.cgColor
-                stageLabels[i].textColor = .secondaryLabelColor
-            } else if i == activeStage {
-                let activeColor: NSColor = activeStage == 2 ? .systemPurple : .systemCyan
-                dotLayers[i].backgroundColor = activeColor.cgColor
-                stageLabels[i].textColor = .labelColor
-                if !reduceMotion {
-                    let pulse = CABasicAnimation(keyPath: "opacity")
-                    pulse.fromValue = 0.45
-                    pulse.toValue = 1.0
-                    pulse.duration = 0.65
-                    pulse.autoreverses = true
-                    pulse.repeatCount = .infinity
-                    pulse.isRemovedOnCompletion = false
-                    dotLayers[i].add(pulse, forKey: "dotPulse")
-                }
-            } else {
-                dotLayers[i].backgroundColor = NSColor.tertiaryLabelColor.withAlphaComponent(0.45).cgColor
-                stageLabels[i].textColor = .tertiaryLabelColor
-            }
-        }
-        connectors[0].backgroundColor = (activeStage >= 1 ? NSColor.systemGreen : NSColor.separatorColor).withAlphaComponent(0.6).cgColor
-        connectors[1].backgroundColor = (activeStage >= 2 ? NSColor.systemCyan : NSColor.separatorColor).withAlphaComponent(0.6).cgColor
-        layout()
-    }
-
-    override func layout() {
-        super.layout()
-        let count = includeAI ? 3 : 2
-        var x: CGFloat = 0
-        let midY = bounds.midY
-        for i in 0..<count {
-            dotLayers[i].frame = CGRect(x: x, y: midY - 3, width: 6, height: 6)
-            x += 8
-            let textW = ceil((stageLabels[i].stringValue as NSString).size(withAttributes: [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .medium)
-            ]).width) + 2
-            stageLabels[i].frame = NSRect(x: x, y: midY - 7, width: textW, height: 14)
-            x += textW
-            if i < count - 1 {
-                x += 3
-                connectors[i].frame = CGRect(x: x, y: midY - 0.5, width: 8, height: 1)
-                x += 11
-            }
-        }
-    }
-
-    func stopAnimating() {
-        for dot in dotLayers {
-            dot.removeAnimation(forKey: "dotPulse")
-        }
-    }
-}
-
-// MARK: - LiquidWaveformView
-
-private class LiquidWaveformView: NSView {
-
-    private var level: CGFloat = 0
-    private var barLevels: [CGFloat]
-    private var phases: [CGFloat]
-    private var animTimer: Timer?
-    private var idleBreathPhase: CGFloat = 0
-
-    private let barCount = 15
-    private let barWidth: CGFloat = 3.0
-    private let barGap: CGFloat = 3.5
-    private let minBarHeight: CGFloat = 3.5
-    private var maxBarHeight: CGFloat { max(minBarHeight + 2, bounds.height * 0.88) }
-
-    override init(frame: NSRect) {
-        barLevels = Array(repeating: 0, count: 15)
-        phases = (0..<15).map { CGFloat($0) * 0.42 }
-        super.init(frame: frame)
-        wantsLayer = true
+        particles = Self.makeParticles(count: particleCount, clusters: wordClusterCount)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     deinit {
-        animTimer?.invalidate()
+        timer?.invalidate()
     }
 
-    func updateLevel(_ level: Float) {
-        self.level = min(1.0, max(0.0, CGFloat(level)))
+    private static func makeParticles(count: Int, clusters: Int) -> [StreamParticle] {
+        // Golden-ratio quasirandom sequence for silky, artifact-free particle distribution
+        var list: [StreamParticle] = []
+        list.reserveCapacity(count)
+        let perCluster = count / clusters
+        for i in 0..<count {
+            let fi = CGFloat(i)
+            let q1 = (fi * 0.61803398875).truncatingRemainder(dividingBy: 1.0)
+            let q2 = (fi * 0.38196601125 + 0.17).truncatingRemainder(dividingBy: 1.0)
+            let q3 = (fi * 0.75487766625 + 0.31).truncatingRemainder(dividingBy: 1.0)
+
+            let layer: ParticleLayer
+            let radius: CGFloat
+            let speed: CGFloat
+            if i < 20 {
+                layer = .low
+                radius = 1.40 + q2 * 0.55 // 1.40 - 1.95pt
+                speed = 42.0 + q3 * 12.0 // 42 - 54 pt/s
+            } else if i < 50 {
+                layer = .mid
+                radius = 1.05 + q2 * 0.45 // 1.05 - 1.50pt
+                speed = 52.0 + q3 * 18.0 // 52 - 70 pt/s
+            } else {
+                layer = .high
+                radius = 0.80 + q2 * 0.35 // 0.80 - 1.15pt
+                speed = 22.0 + q3 * 12.0 // 22 - 34 pt/s parallax depth
+            }
+
+            let clusterIndex = min(clusters - 1, i / perCluster)
+            let localIdx = i - clusterIndex * perCluster
+            let localT = CGFloat(localIdx) / CGFloat(max(1, perCluster - 1))
+
+            list.append(StreamParticle(
+                uX: q1,
+                speed: speed,
+                radius: radius,
+                scatterY: (q3 * 2.0 - 1.0) * 6.2,
+                phase: q2 * .pi * 2.0,
+                layer: layer,
+                colorMix: q2,
+                clusterIndex: clusterIndex,
+                localClusterT: localT,
+                lastX: 0,
+                lastY: 23
+            ))
+        }
+        return list
+    }
+
+    private func perceptualBoost(_ raw: Float, gain: CGFloat, exponent: CGFloat) -> CGFloat {
+        let scaled = min(1.0, max(0.0, CGFloat(raw) * gain))
+        return scaled > 0 ? pow(scaled, exponent) : 0
+    }
+
+    func updateSpectrum(_ spectrum: AudioEngine.VoiceSpectrum) {
+        rawSpectrum = spectrum
+        if shouldReduceMotion {
+            displayLevel = perceptualBoost(spectrum.level, gain: 3.4, exponent: 0.54)
+            displayLow = perceptualBoost(spectrum.low, gain: 3.5, exponent: 0.54)
+            displayMid = perceptualBoost(spectrum.mid, gain: 3.6, exponent: 0.54)
+            displayHigh = perceptualBoost(spectrum.high, gain: 4.0, exponent: 0.52)
+            needsDisplay = true
+        }
+    }
+
+    func setHasLivePartialText(_ hasPartial: Bool) {
+        hasLivePartialText = hasPartial
+        needsDisplay = true
+    }
+
+    func setHandsFreeLocked(_ locked: Bool) {
+        handsFreeLocked = locked
+        needsDisplay = true
+    }
+
+    func setDeliveredCheckCenter(_ point: CGPoint) {
+        deliveredCheckCenter = point
+        needsDisplay = true
+    }
+
+    func triggerLockBurst() {
+        lockBurstElapsed = 0
+        needsDisplay = true
+    }
+
+    func setMode(_ mode: FloatingPanelMode, handsFreeLocked: Bool, hasPartialText: Bool) {
+        let previousMode = targetMode
+        targetMode = mode
+        self.handsFreeLocked = handsFreeLocked
+        self.hasLivePartialText = hasPartialText
+
+        switch mode {
+        case .recording:
+            t01 = 0
+            t12 = 0
+            t23 = 0
+            deliveredFromRefining = false
+        case .finalizing:
+            if previousMode == .notice || previousMode == .result || previousMode == .delivered {
+                t01 = 1
+            }
+            t12 = 0
+            t23 = 0
+            deliveredFromRefining = false
+            if previousMode != .finalizing {
+                scanPhase = 0
+            }
+        case .refining:
+            t01 = 1
+            t23 = 0
+            if previousMode != .refining {
+                refineCursorPhase = 0
+                if previousMode != .finalizing {
+                    t12 = 1
+                }
+            }
+        case .delivered:
+            t01 = 1
+            if previousMode == .refining || t12 > 0.35 {
+                deliveredFromRefining = true
+                t12 = 1
+            } else {
+                deliveredFromRefining = false
+                t12 = 0
+            }
+            if previousMode != .delivered {
+                t23 = 0
+                deliveredElapsed = 0
+            }
+        case .result, .notice:
+            break
+        }
+
+        if shouldReduceMotion || mode == .result || mode == .notice {
+            snapMorphToTarget()
+        }
+        needsDisplay = true
     }
 
     func startAnimating() {
-        guard animTimer == nil else { return }
-        animTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            self?.tick()
+        if shouldReduceMotion {
+            snapMorphToTarget()
+            needsDisplay = true
+            return
         }
+        guard timer == nil else { return }
+        lastTickTime = ProcessInfo.processInfo.systemUptime
+        let newTimer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.stepFrame()
+        }
+        RunLoop.main.add(newTimer, forMode: .common)
+        timer = newTimer
     }
 
     func stopAnimating() {
-        animTimer?.invalidate()
-        animTimer = nil
-        level = 0
-        barLevels = Array(repeating: 0, count: barCount)
+        timer?.invalidate()
+        timer = nil
+    }
+
+    func stopAnimatingForStaticOverlay() {
+        stopAnimating()
+        snapMorphToTarget()
         needsDisplay = true
     }
 
-    private func tick() {
-        idleBreathPhase += 0.08
-        let center = CGFloat(barCount - 1) / 2.0
+    func reset() {
+        stopAnimating()
+        rawSpectrum = .silent
+        displayLevel = 0
+        displayLow = 0
+        displayMid = 0
+        displayHigh = 0
+        totalTime = 0
+        waveScroll = 0
+        lockBurstElapsed = -1
+        deliveredElapsed = 0
+        scanPhase = 0
+        refineCursorPhase = 0
+        targetMode = .recording
+        t01 = 0
+        t12 = 0
+        t23 = 0
+        deliveredFromRefining = false
+        hasLivePartialText = false
+        handsFreeLocked = false
+        particles = Self.makeParticles(count: particleCount, clusters: wordClusterCount)
+        needsDisplay = true
+    }
 
-        for i in 0..<barCount {
-            phases[i] += 0.14 + (CGFloat(i % 3) * 0.02)
-            let dist = abs(CGFloat(i) - center) / center
-            // Smooth center-weighted bell envelope gives organic human voice silhouette.
-            let bell = max(0.28, cos(dist * .pi * 0.44))
-            let harmonic = sin(phases[i]) * 0.32 + 0.68
-            let quietRipple = (sin(idleBreathPhase + CGFloat(i) * 0.45) * 0.5 + 0.5) * 0.09
-            let target = min(1.0, max(quietRipple, level * bell * harmonic))
-
-            let rate: CGFloat = target > barLevels[i] ? 0.38 : (0.11 + dist * 0.04)
-            barLevels[i] += (target - barLevels[i]) * rate
+    private func snapMorphToTarget() {
+        switch targetMode {
+        case .recording:
+            t01 = 0
+            t12 = 0
+            t23 = 0
+        case .finalizing:
+            t01 = 1
+            t12 = 0
+            t23 = 0
+        case .refining:
+            t01 = 1
+            t12 = 1
+            t23 = 0
+        case .delivered:
+            t01 = 1
+            t23 = 1
+            deliveredElapsed = 0.45
+        case .result, .notice:
+            t01 = 0
+            t12 = 0
+            t23 = 0
         }
+    }
+
+    private func stepFrame() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = CGFloat(min(1.0 / 24.0, max(1.0 / 120.0, now - lastTickTime)))
+        lastTickTime = now
+        totalTime += dt
+
+        displayLevel = follow(current: displayLevel, target: perceptualBoost(rawSpectrum.level, gain: 3.4, exponent: 0.54), dt: dt)
+        displayLow = follow(current: displayLow, target: perceptualBoost(rawSpectrum.low, gain: 3.5, exponent: 0.54), dt: dt)
+        displayMid = follow(current: displayMid, target: perceptualBoost(rawSpectrum.mid, gain: 3.6, exponent: 0.54), dt: dt)
+        displayHigh = follow(current: displayHigh, target: perceptualBoost(rawSpectrum.high, gain: 4.0, exponent: 0.52), dt: dt)
+
+        let lockGust: CGFloat
+        if lockBurstElapsed >= 0 {
+            lockBurstElapsed += dt
+            if lockBurstElapsed > lockBurstDuration {
+                lockBurstElapsed = -1
+                lockGust = 0
+            } else {
+                lockGust = sin(.pi * (lockBurstElapsed / lockBurstDuration)) * 0.55
+            }
+        } else {
+            lockGust = 0
+        }
+
+        waveScroll += dt * (2.3 + displayLevel * 6.8 + lockGust * 3.5)
+
+        switch targetMode {
+        case .recording:
+            t01 = 0
+            t12 = 0
+            t23 = 0
+        case .finalizing:
+            t01 = min(1.0, t01 + dt / 0.22)
+            t12 = 0
+            t23 = 0
+        case .refining:
+            t01 = 1.0
+            t12 = min(1.0, t12 + dt / 0.42)
+            t23 = 0
+        case .delivered:
+            t01 = 1.0
+            t23 = min(1.0, t23 + dt / 0.24)
+            deliveredElapsed = min(1.2, deliveredElapsed + dt)
+        case .result, .notice:
+            break
+        }
+
+        if targetMode == .finalizing || (targetMode == .refining && t12 < 0.99) || (targetMode == .delivered && !deliveredFromRefining && t23 < 0.75) {
+            scanPhase = (scanPhase + dt / 0.92).truncatingRemainder(dividingBy: 1.0)
+        }
+        if targetMode == .refining || (targetMode == .delivered && deliveredFromRefining && t23 < 0.75) {
+            refineCursorPhase = (refineCursorPhase + dt / 1.18).truncatingRemainder(dividingBy: 1.0)
+        }
+
+        // Advance horizontal stream flow (slows smoothly as particles lock into word clusters)
+        let streamSpan = max(120, bounds.width + 20)
+        let driftFactor = (1.0 - smoothstep(t12)) * (1.0 - smoothstep(t23))
+        if driftFactor > 0.01 {
+            let speedMult = (0.38 + displayLevel * 0.92 + lockGust * 0.50 + smoothstep(t01) * 0.60) * driftFactor
+            for i in 0..<particles.count {
+                particles[i].uX = (particles[i].uX + (particles[i].speed * speedMult * dt) / streamSpan)
+                    .truncatingRemainder(dividingBy: 1.0)
+            }
+        }
+
         needsDisplay = true
     }
+
+    private func follow(current: CGFloat, target: CGFloat, dt: CGFloat) -> CGFloat {
+        let rate: CGFloat = target > current ? 28.0 : 10.5
+        return current + (target - current) * min(1.0, dt * rate)
+    }
+
+    private func smoothstep(_ x: CGFloat) -> CGFloat {
+        let t = min(1.0, max(0.0, x))
+        return t * t * (3.0 - 2.0 * t)
+    }
+
+    // MARK: - CoreGraphics Drawing
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        guard let ctx = NSGraphicsContext.current?.cgContext, bounds.width > 12 else { return }
+        guard targetMode != .result && targetMode != .notice else { return }
 
-        let totalW = CGFloat(barCount) * barWidth + CGFloat(barCount - 1) * barGap
-        let startX = (bounds.width - totalW) / 2
-        let midY = bounds.height / 2
+        drawTopGlassHighlight(in: ctx)
 
-        let clipPath = CGMutablePath()
-        for i in 0..<barCount {
-            let amp = barLevels[i]
-            let barH = (maxBarHeight - minBarHeight) * amp + minBarHeight
-            let x = startX + CGFloat(i) * (barWidth + barGap)
-            let rect = CGRect(x: x, y: midY - barH / 2, width: barWidth, height: barH)
-            clipPath.addRoundedRect(in: rect, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2)
+        ctx.saveGState()
+        ctx.setBlendMode(.normal)
+
+        let e01 = smoothstep(t01)
+        let e12 = smoothstep(t12)
+        let e23 = smoothstep(t23)
+
+        drawRecordingWaveGuide(in: ctx, e01: e01, e12: e12)
+        drawParticleStream(in: ctx, e01: e01, e12: e12, e23: e23)
+
+        if targetMode == .delivered && t23 > 0.22 {
+            let emeraldPresence = smoothstep((t23 - 0.22) / 0.78)
+            drawDeliveredCheckmark(in: ctx, presence: emeraldPresence, checkCenter: resolvedDeliveredCheckCenter())
+        }
+
+        if lockBurstElapsed >= 0 {
+            drawLockBurst(in: ctx)
+        }
+
+        ctx.restoreGState()
+    }
+
+    private func drawTopGlassHighlight(in ctx: CGContext) {
+        let w = bounds.width
+        let y = bounds.height - 1.3
+        let insetX: CGFloat = min(24, w * 0.18)
+        let startX = insetX
+        let endX = w - insetX
+        guard endX > startX else { return }
+
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: startX, y: y))
+        path.addLine(to: CGPoint(x: endX, y: y))
+
+        let specularAlpha: CGFloat = isDarkAppearance ? 0.16 : 0.58
+        guard let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [
+                RGBColor.pureWhite.cgColor(alphaScale: 0.0),
+                RGBColor.pureWhite.cgColor(alphaScale: specularAlpha),
+                RGBColor.pureWhite.cgColor(alphaScale: specularAlpha),
+                RGBColor.pureWhite.cgColor(alphaScale: 0.0)
+            ] as CFArray,
+            locations: [0.0, 0.28, 0.72, 1.0]
+        ) else { return }
+
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setLineWidth(0.7)
+        ctx.replacePathWithStrokedPath()
+        ctx.clip()
+        ctx.drawLinearGradient(gradient, start: CGPoint(x: startX, y: y), end: CGPoint(x: endX, y: y), options: [])
+        ctx.restoreGState()
+    }
+
+    private func drawRecordingWaveGuide(in ctx: CGContext, e01: CGFloat, e12: CGFloat) {
+        let fadeOut = 1.0 - smoothstep(min(1.0, e12 * 1.35))
+        guard fadeOut > 0.02 else { return }
+
+        let w = bounds.width
+        let centerY: CGFloat = (hasLivePartialText && targetMode == .recording) ? 13.5 : bounds.midY
+        let lockSurge: CGFloat = lockBurstElapsed >= 0
+            ? sin(.pi * min(1.0, lockBurstElapsed / lockBurstDuration)) * 0.45
+            : 0
+        let collapse = 1.0 - max(e01, e12)
+        let step: CGFloat = 3.0
+
+        // 1. Secondary Harmonic Companion Filament (0.55pt, drawn beneath primary filament)
+        let midEnergy = min(1.0, displayMid + lockSurge * 0.85)
+        let midIdle: CGFloat = hasLivePartialText ? 0.9 : 1.7
+        let midMax: CGFloat = hasLivePartialText ? 6.8 : 14.8
+        let midAmp = (midIdle + (midMax - midIdle) * pow(midEnergy, 0.82)) * collapse
+        let midPhase = waveScroll * 1.24 + 1.2
+
+        let midPath = CGMutablePath()
+        var mx: CGFloat = 0
+        var midStarted = false
+        while mx <= w {
+            let mWaveY = sin(mx * 0.062 - midPhase) * 0.65
+                + sin(mx * 0.062 * 1.68 - midPhase * 1.35) * 0.35
+            let pt = CGPoint(x: mx, y: centerY + mWaveY * midAmp)
+            if !midStarted {
+                midPath.move(to: pt)
+                midStarted = true
+            } else {
+                midPath.addLine(to: pt)
+            }
+            if mx == w { break }
+            mx = min(w, mx + step)
+        }
+
+        let dark = isDarkAppearance
+        let midAlpha = ((dark ? 0.09 : 0.08) + midEnergy * (dark ? 0.16 : 0.15)) * fadeOut
+        let midColors: [CGColor] = dark
+            ? [
+                Self.cobaltIndigo.cgColor(alphaScale: 0.0),
+                Self.cobaltIndigo.cgColor(alphaScale: midAlpha),
+                Self.indigoLight.cgColor(alphaScale: midAlpha),
+                Self.periwinkle.cgColor(alphaScale: midAlpha),
+                Self.periwinkle.cgColor(alphaScale: 0.0)
+            ]
+            : [
+                Self.lightIndigo.cgColor(alphaScale: 0.0),
+                Self.lightIndigo.cgColor(alphaScale: midAlpha),
+                Self.cobaltIndigo.cgColor(alphaScale: midAlpha),
+                Self.lightRoyal.cgColor(alphaScale: midAlpha),
+                Self.lightRoyal.cgColor(alphaScale: 0.0)
+            ]
+        if let midGradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: midColors as CFArray,
+            locations: [0.0, 0.16, 0.50, 0.84, 1.0]
+        ) {
+            ctx.saveGState()
+            ctx.addPath(midPath)
+            ctx.setLineWidth(0.55)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.replacePathWithStrokedPath()
+            ctx.clip()
+            ctx.drawLinearGradient(midGradient, start: CGPoint(x: 0, y: centerY), end: CGPoint(x: w, y: centerY), options: [])
+            ctx.restoreGState()
+        }
+
+        // 2. Primary Optical Wave Guide (0.95pt)
+        let lowEnergy = min(1.0, (displayLow * 0.7 + displayMid * 0.3) + lockSurge)
+        let lowIdle: CGFloat = hasLivePartialText ? 1.0 : 2.1
+        let lowMax: CGFloat = hasLivePartialText ? 7.8 : 17.6
+        let lowAmp = (lowIdle + (lowMax - lowIdle) * pow(lowEnergy, 0.82)) * collapse
+
+        let primaryPath = CGMutablePath()
+        var primarySamples: [(pt: CGPoint, waveY: CGFloat)] = []
+        primarySamples.reserveCapacity(Int(w / step) + 2)
+        var x: CGFloat = 0
+        var started = false
+        while x <= w {
+            let waveY = sin(x * 0.044 - waveScroll) * 0.65
+                + sin(x * 0.044 * 1.68 - waveScroll * 1.35) * 0.35
+            let pt = CGPoint(x: x, y: centerY + waveY * lowAmp)
+            primarySamples.append((pt: pt, waveY: waveY))
+            if !started {
+                primaryPath.move(to: pt)
+                started = true
+            } else {
+                primaryPath.addLine(to: pt)
+            }
+            if x == w { break }
+            x = min(w, x + step)
+        }
+
+        let guideAlpha = ((dark ? 0.15 : 0.18) + lowEnergy * (dark ? 0.25 : 0.26)) * fadeOut
+        let primaryColors: [CGColor] = dark
+            ? [
+                Self.glacierCyan.cgColor(alphaScale: 0.0),
+                Self.glacierCyan.cgColor(alphaScale: guideAlpha),
+                Self.iceSky.cgColor(alphaScale: guideAlpha),
+                Self.indigoLight.cgColor(alphaScale: guideAlpha),
+                Self.indigoLight.cgColor(alphaScale: 0.0)
+            ]
+            : [
+                Self.lightSapphire.cgColor(alphaScale: 0.0),
+                Self.lightSapphire.cgColor(alphaScale: guideAlpha),
+                Self.lightCerulean.cgColor(alphaScale: guideAlpha),
+                Self.lightRoyal.cgColor(alphaScale: guideAlpha),
+                Self.lightRoyal.cgColor(alphaScale: 0.0)
+            ]
+        if let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: primaryColors as CFArray,
+            locations: [0.0, 0.14, 0.50, 0.86, 1.0]
+        ) {
+            ctx.saveGState()
+            ctx.addPath(primaryPath)
+            ctx.setLineWidth(0.95)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.replacePathWithStrokedPath()
+            ctx.clip()
+            ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: centerY), end: CGPoint(x: w, y: centerY), options: [])
+            ctx.restoreGState()
+        }
+
+        // 3. Crest-Only Luminous Glint on Primary Filament (ice-white in Dark Mode, deep azure in Light Mode)
+        if lowEnergy > 0.06 && max(e01, e12) < 0.85 && primarySamples.count > 1 {
+            let edgeMarginX = max(1.0, w * 0.14)
+            let collapseAlpha = 1.0 - max(e01, e12)
+            let glintColor = dark ? RGBColor.pureWhite : Self.lightDeepAzure
+            let glintStrength: CGFloat = dark ? 0.55 : 0.62
+            ctx.saveGState()
+            ctx.setLineWidth(0.95)
+            ctx.setLineCap(.round)
+            for i in 0..<(primarySamples.count - 1) {
+                let s0 = primarySamples[i]
+                let s1 = primarySamples[i + 1]
+                let midWaveY = (s0.waveY + s1.waveY) * 0.5
+                let crest = smoothstep((abs(midWaveY) - 0.42) / 0.52)
+                guard crest > 0.04 else { continue }
+
+                let midX = (s0.pt.x + s1.pt.x) * 0.5
+                let edgeFade = min(1.0, midX / edgeMarginX) * min(1.0, (w - midX) / edgeMarginX)
+                let glintAlpha = crest * lowEnergy * glintStrength * edgeFade * fadeOut * collapseAlpha
+                guard glintAlpha > 0.01 else { continue }
+
+                ctx.setStrokeColor(glintColor.cgColor(alphaScale: glintAlpha))
+                ctx.beginPath()
+                ctx.move(to: s0.pt)
+                ctx.addLine(to: s1.pt)
+                ctx.strokePath()
+            }
+            ctx.restoreGState()
+        }
+    }
+
+    private func drawParticleStream(in ctx: CGContext, e01: CGFloat, e12: CGFloat, e23: CGFloat) {
+        let w = bounds.width
+        let midY = bounds.midY
+        let centerY: CGFloat = (hasLivePartialText && targetMode == .recording) ? 13.5 : midY
+        let span = w + 20
+        let edgeMargin = max(14, w * 0.12)
+
+        let lockSurge: CGFloat
+        if lockBurstElapsed >= 0 {
+            lockSurge = sin(.pi * min(1.0, lockBurstElapsed / lockBurstDuration)) * 0.45
+        } else {
+            lockSurge = 0
+        }
+
+        // Target word cluster layout for Act 3 (.refining)
+        let wordTotalSpan = w * 0.74
+        let wordStartX = (w - wordTotalSpan) / 2
+        let wordGapW = (wordTotalSpan * 0.12) / CGFloat(wordClusterCount - 1)
+        var clusterStarts: [CGFloat] = []
+        var clusterWidths: [CGFloat] = []
+        clusterStarts.reserveCapacity(wordClusterCount)
+        clusterWidths.reserveCapacity(wordClusterCount)
+        var cursorX = wordStartX
+        for ratio in wordRatios {
+            let ww = wordTotalSpan * ratio
+            clusterStarts.append(cursorX)
+            clusterWidths.append(ww)
+            cursorX += ww + wordGapW
+        }
+
+        let scanX = -0.15 * w + scanPhase * 1.30 * w
+        let lockSweepX = -0.08 * w + smoothstep(t12) * 1.18 * w
+        let refineCursorX = wordStartX + (-0.08 + refineCursorPhase * 1.18) * wordTotalSpan
+
+        let streamCollapse = max(e01, e12)
+        let fadeDelivered = 1.0 - smoothstep(e23)
+        guard fadeDelivered > 0.01 else { return }
+
+        for i in stride(from: particles.count - 1, through: 0, by: -1) {
+            let p = particles[i]
+
+            // 1. Unpinned flowing river position (Recording -> Finalizing photon stream)
+            let streamX = -10.0 + p.uX * span
+            let bandEnergy: CGFloat
+            let layerIdle: CGFloat
+            let layerMax: CGFloat
+            let spatialFreq: CGFloat
+            let speedPhase: CGFloat
+            let phaseOffset: CGFloat
+            let scatterScale: CGFloat
+
+            switch p.layer {
+            case .low:
+                bandEnergy = min(1.0, (displayLow * 0.7 + displayMid * 0.3) + lockSurge)
+                layerIdle = hasLivePartialText ? 1.0 : 2.1
+                layerMax = hasLivePartialText ? 7.8 : 17.6
+                spatialFreq = 0.044
+                speedPhase = waveScroll
+                phaseOffset = p.phase * 0.08
+                scatterScale = 0.24 + bandEnergy * 0.34
+            case .mid:
+                bandEnergy = min(1.0, displayMid + lockSurge * 0.85)
+                layerIdle = hasLivePartialText ? 0.9 : 1.7
+                layerMax = hasLivePartialText ? 6.8 : 14.8
+                spatialFreq = 0.062
+                speedPhase = waveScroll * 1.24 + 1.2
+                phaseOffset = p.phase * 0.14
+                scatterScale = 0.42 + bandEnergy * 0.36
+            case .high:
+                bandEnergy = min(1.0, (displayHigh * 0.65 + displayMid * 0.35) + lockSurge * 0.60)
+                layerIdle = hasLivePartialText ? 0.6 : 1.2
+                layerMax = hasLivePartialText ? 4.0 : 9.4
+                spatialFreq = 0.036
+                speedPhase = waveScroll * 0.68 + 0.7
+                phaseOffset = p.phase * 0.35
+                scatterScale = 0.95
+            }
+
+            let amp = (layerIdle + (layerMax - layerIdle) * pow(bandEnergy, 0.82)) * (1.0 - streamCollapse)
+            let waveY = sin(streamX * spatialFreq - speedPhase + phaseOffset) * 0.65
+                + sin(streamX * spatialFreq * 1.68 - speedPhase * 1.35) * 0.35
+            let passedFinalScan = e01 * smoothstep((scanX - streamX + 14.0) / 28.0)
+            let scatterTight = scatterScale * (1.0 - e01 * 0.35 - passedFinalScan * 0.35)
+            let streamY = centerY + waveY * amp * (1.0 - passedFinalScan * 0.5) + p.scatterY * scatterTight
+
+            // 2. Finalizing -> Refining left-to-right laser-locked flocking inside 5 word clusters
+            let cIdx = p.clusterIndex
+            let wordTargetX = clusterStarts[cIdx] + p.localClusterT * clusterWidths[cIdx]
+            let wordTargetY = midY + (p.scatterY * 0.28) + sin(totalTime * 4.5 + p.phase) * 0.85
+
+            let anchorX = particles[i].lastX == 0 ? streamX : particles[i].lastX
+            let anchorY = particles[i].lastX == 0 ? streamY : particles[i].lastY
+            let xNorm = min(1.0, max(0.0, anchorX / max(1.0, w)))
+            let localT12: CGFloat
+            if t12 <= 0.001 {
+                localT12 = 0
+            } else if t12 >= 0.999 {
+                localT12 = 1
+            } else {
+                localT12 = smoothstep(t12 * 1.42 - xNorm * 0.42)
+            }
+
+            var px: CGFloat
+            var py: CGFloat
+            if t12 >= 0.999 {
+                px = wordTargetX
+                py = wordTargetY
+            } else if localT12 <= 0.005 {
+                px = streamX
+                py = streamY
+                particles[i].lastX = streamX
+                particles[i].lastY = streamY
+            } else {
+                px = anchorX + (wordTargetX - anchorX) * localT12
+                py = anchorY + (wordTargetY - anchorY) * localT12
+            }
+
+            // 3. Delivered upward stardust dispersal
+            if e23 > 0.001 {
+                py += e23 * (11.0 + abs(p.scatterY) * 1.5)
+                px += (p.scatterY * 0.9) * e23
+            }
+
+            // Edge alpha feathering for flowing river; full visibility inside central word clusters
+            let leftFade = min(1.0, max(0.0, px / edgeMargin))
+            let rightFade = min(1.0, max(0.0, (w - px) / edgeMargin))
+            let riverEdgeAlpha = leftFade * rightFade
+            let edgeAlpha = riverEdgeAlpha + (1.0 - riverEdgeAlpha) * localT12
+
+            guard edgeAlpha > 0.02 else { continue }
+
+            let dark = isDarkAppearance
+            // Dual Adaptive High-Tech Color Grammar
+            let recColor: RGBColor
+            switch p.layer {
+            case .low:
+                recColor = dark
+                    ? RGBColor.lerp(Self.glacierCyan, Self.iceSky, p.colorMix)
+                    : RGBColor.lerp(Self.lightSapphire, Self.lightCerulean, p.colorMix)
+            case .mid:
+                recColor = dark
+                    ? RGBColor.lerp(Self.iceSky, Self.iceBlue, p.colorMix)
+                    : RGBColor.lerp(Self.lightCerulean, Self.lightRoyal, p.colorMix)
+            case .high:
+                recColor = dark
+                    ? RGBColor.lerp(Self.cobaltIndigo, Self.indigoLight, p.colorMix)
+                    : RGBColor.lerp(Self.lightIndigo, Self.indigoLight, p.colorMix)
+            }
+            let finColor = dark
+                ? RGBColor.lerp(Self.glacierCyan, Self.iceBlue, p.colorMix)
+                : RGBColor.lerp(Self.lightSapphire, Self.lightRoyal, p.colorMix)
+            let refColor = dark
+                ? RGBColor.lerp(Self.periwinkle, Self.lavenderIce, p.colorMix)
+                : RGBColor.lerp(Self.lightIndigo, Self.cobaltIndigo, p.colorMix)
+            let delColor = dark
+                ? RGBColor.lerp(Self.mintWhite, Self.softMint, p.colorMix)
+                : RGBColor.lerp(Self.lightEmerald, Self.lightJade, p.colorMix)
+
+            var color = RGBColor.lerp(recColor, finColor, e01)
+            color = RGBColor.lerp(color, refColor, localT12)
+            color = RGBColor.lerp(color, delColor, e23)
+
+            // Crest-directional peak highlighting (ice-white in Dark Mode, deep azure in Light Mode)
+            let crest = smoothstep((abs(waveY) - 0.30) / 0.58)
+            if bandEnergy > 0.02 && e23 < 0.8 {
+                let crestWeight = (1.0 - e01) * crest + e01 * 0.55
+                let peakBoost = (p.layer == .high ? (0.10 + crestWeight * 0.28) : (0.18 + crestWeight * 0.72)) * bandEnergy
+                let peakTarget = dark ? RGBColor.pureWhite : Self.lightDeepAzure
+                color = RGBColor.lerp(color, peakTarget, peakBoost * (1.0 - e23))
+            }
+
+            // Crisp optical scan bar / laser lock beam / AI cursor flare
+            let scanFlare = e01 * (1.0 - localT12) * max(0, 1.0 - abs(px - scanX) / 22.0)
+            let lockBeamFlare = (t12 > 0.01 && t12 < 0.97)
+                ? (1.0 - e23) * smoothstep(t12 / 0.12) * (1.0 - smoothstep((t12 - 0.85) / 0.15)) * max(0, 1.0 - abs(px - lockSweepX) / 20.0)
+                : 0
+            let cursorFlare = localT12 * smoothstep((t12 - 0.55) / 0.45) * (1.0 - e23) * max(0, 1.0 - abs(px - refineCursorX) / 20.0)
+            let flare = max(scanFlare, max(lockBeamFlare, cursorFlare))
+            if flare > 0.05 {
+                let flareTarget = dark
+                    ? (flare == cursorFlare ? Self.iceCursor : RGBColor.pureWhite)
+                    : (flare == cursorFlare ? Self.lightCursorInk : Self.lightDeepAzure)
+                color = RGBColor.lerp(color, flareTarget, flare * 0.88)
+            }
+
+            // Pure razor-crisp circular dots — zero smearing streaks and zero hazy halos
+            let r = p.radius * (1.0 + bandEnergy * (0.06 + crest * 0.18) * (1.0 - localT12) + flare * 0.26)
+            let restFloor: CGFloat = p.layer == .high ? (dark ? 0.26 : 0.18) : (dark ? 0.42 : 0.44)
+            let speechGain: CGFloat = p.layer == .high ? (0.18 + crest * 0.24) : (0.20 + crest * 0.40)
+            let baseAlpha = (restFloor + p.colorMix * 0.08 + bandEnergy * speechGain + e01 * 0.16 + localT12 * 0.26 + flare * 0.36) * edgeAlpha * fadeDelivered
+            let clampedAlpha = min(0.98, baseAlpha)
+
+            ctx.setFillColor(color.cgColor(alphaScale: clampedAlpha))
+            ctx.fillEllipse(in: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2))
+        }
+
+        let dark = isDarkAppearance
+
+        // Sleek 1.2x16pt optical scan bar during Act 2 (.finalizing)
+        if e01 > 0.20 && t12 < 0.08 {
+            let scanPresence = smoothstep((e01 - 0.20) / 0.45) * (1.0 - smoothstep(t12 / 0.08))
+            if scanX >= -4 && scanX <= w + 4 {
+                drawRadialGlow(
+                    in: ctx,
+                    center: CGPoint(x: scanX, y: midY),
+                    radius: 9,
+                    innerColor: (dark ? Self.iceBlue : Self.lightCerulean).cgColor(alphaScale: (dark ? 0.32 : 0.22) * scanPresence),
+                    midColor: (dark ? Self.glacierCyan : Self.lightSapphire).cgColor(alphaScale: (dark ? 0.12 : 0.08) * scanPresence)
+                )
+                let scanRect = CGRect(x: scanX - 0.6, y: midY - 8.0, width: 1.2, height: 16.0)
+                let scanPath = CGPath(roundedRect: scanRect, cornerWidth: 0.6, cornerHeight: 0.6, transform: nil)
+                ctx.saveGState()
+                ctx.addPath(scanPath)
+                ctx.setFillColor((dark ? RGBColor.pureWhite : Self.lightDeepAzure).cgColor(alphaScale: (dark ? 0.88 : 0.84) * scanPresence))
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+        }
+
+        // Left-to-right 1.2x16pt crisp laser lock beam during .refining sweep
+        if t12 > 0.02 && t12 < 0.96 && e23 < 0.35 {
+            let lockPresence = smoothstep((t12 - 0.02) / 0.14)
+                * (1.0 - smoothstep((t12 - 0.82) / 0.14))
+                * (1.0 - smoothstep(e23 / 0.35))
+            if lockPresence > 0.01 && lockSweepX >= -4 && lockSweepX <= w + 4 {
+                drawRadialGlow(
+                    in: ctx,
+                    center: CGPoint(x: lockSweepX, y: midY),
+                    radius: 9,
+                    innerColor: (dark ? Self.iceBlue : Self.lightIndigo).cgColor(alphaScale: (dark ? 0.38 : 0.24) * lockPresence),
+                    midColor: (dark ? Self.periwinkle : Self.lightCerulean).cgColor(alphaScale: (dark ? 0.16 : 0.09) * lockPresence)
+                )
+                let lockRect = CGRect(x: lockSweepX - 0.6, y: midY - 8.0, width: 1.2, height: 16.0)
+                let lockPath = CGPath(roundedRect: lockRect, cornerWidth: 0.6, cornerHeight: 0.6, transform: nil)
+                ctx.saveGState()
+                ctx.addPath(lockPath)
+                ctx.setFillColor((dark ? RGBColor.pureWhite : Self.lightRoyal).cgColor(alphaScale: (dark ? 0.92 : 0.86) * lockPresence))
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+        }
+
+        // Fine 1.5x14pt AI cursor sweeping across word dot-matrix tracks
+        if t12 > 0.65 && e23 < 0.45 {
+            let caretPresence = smoothstep((t12 - 0.65) / 0.35) * (1.0 - smoothstep(e23 / 0.45))
+            if refineCursorX >= wordStartX - 6 && refineCursorX <= wordStartX + wordTotalSpan + 6 {
+                drawRadialGlow(
+                    in: ctx,
+                    center: CGPoint(x: refineCursorX, y: midY),
+                    radius: 10,
+                    innerColor: (dark ? Self.periwinkle : Self.lightIndigo).cgColor(alphaScale: (dark ? 0.44 : 0.24) * caretPresence),
+                    midColor: (dark ? Self.iceCursor : Self.lightRoyal).cgColor(alphaScale: (dark ? 0.16 : 0.08) * caretPresence)
+                )
+                let caretRect = CGRect(x: refineCursorX - 0.75, y: midY - 7.0, width: 1.5, height: 14.0)
+                let caretPath = CGPath(roundedRect: caretRect, cornerWidth: 0.75, cornerHeight: 0.75, transform: nil)
+                ctx.saveGState()
+                ctx.addPath(caretPath)
+                ctx.setFillColor((dark ? RGBColor.pureWhite : Self.lightCursorInk).cgColor(alphaScale: (dark ? 0.94 : 0.90) * caretPresence))
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+        }
+    }
+
+    private func drawLockBurst(in ctx: CGContext) {
+        let progress = min(1.0, max(0.0, lockBurstElapsed / lockBurstDuration))
+        let eased = 1.0 - pow(1.0 - progress, 3.0)
+        let alpha = (1.0 - progress) * 0.65
+        let insetX = (bounds.width * 0.36) * (1.0 - eased)
+        let insetY = (bounds.height * 0.36) * (1.0 - eased)
+        let rect = bounds.insetBy(dx: max(1.5, insetX), dy: max(1.5, insetY))
+        let radius = min(rect.height / 2, FloatingPanel.cornerRadius)
+
+        let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        ctx.saveGState()
+        ctx.addPath(path)
+        ctx.setLineWidth(1.8 - eased * 1.0)
+        ctx.setStrokeColor((isDarkAppearance ? Self.iceBlue : Self.lightSapphire).cgColor(alphaScale: alpha))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    private func resolvedDeliveredCheckCenter() -> CGPoint {
+        deliveredCheckCenter == .zero ? CGPoint(x: bounds.width * 0.34, y: bounds.midY) : deliveredCheckCenter
+    }
+
+    private func drawDeliveredCheckmark(in ctx: CGContext, presence: CGFloat, checkCenter: CGPoint) {
+        let w = bounds.width
+        let midY = bounds.midY
+        let dark = isDarkAppearance
+        let emeraldColor = dark ? Self.crispEmerald : Self.lightEmerald
+        let mintHighlight = dark ? Self.mintWhite : Self.lightJade
+
+        // Whisper-subtle emerald touch behind centered checkmark
+        drawRadialGlow(
+            in: ctx,
+            center: CGPoint(x: w * 0.5, y: midY),
+            radius: max(w * 0.36, 48),
+            innerColor: emeraldColor.cgColor(alphaScale: 0.14 * presence),
+            midColor: mintHighlight.cgColor(alphaScale: 0.05 * presence)
+        )
+
+        let drawProgress = min(1.0, max(0.0, (deliveredElapsed - 0.03) / 0.22))
+        guard drawProgress > 0.01 else { return }
+
+        let p0 = CGPoint(x: checkCenter.x - 4.8, y: checkCenter.y - 0.3)
+        let p1 = CGPoint(x: checkCenter.x - 1.2, y: checkCenter.y - 3.6)
+        let p2 = CGPoint(x: checkCenter.x + 5.2, y: checkCenter.y + 3.8)
+
+        let checkPath = CGMutablePath()
+        checkPath.move(to: p0)
+        if drawProgress <= 0.40 {
+            let seg = drawProgress / 0.40
+            checkPath.addLine(to: CGPoint(
+                x: p0.x + (p1.x - p0.x) * seg,
+                y: p0.y + (p1.y - p0.y) * seg
+            ))
+        } else {
+            checkPath.addLine(to: p1)
+            let seg = min(1.0, (drawProgress - 0.40) / 0.60)
+            checkPath.addLine(to: CGPoint(
+                x: p1.x + (p2.x - p1.x) * seg,
+                y: p1.y + (p2.y - p1.y) * seg
+            ))
         }
 
         ctx.saveGState()
-        ctx.addPath(clipPath)
-        ctx.clip()
+        ctx.addPath(checkPath)
+        ctx.setLineWidth(2.2)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.setStrokeColor(emeraldColor.cgColor(alphaScale: presence))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
 
-        let colors = [
-            NSColor.systemRed.cgColor,
-            NSColor.systemOrange.cgColor,
-            NSColor.systemPink.cgColor,
-            NSColor.systemPurple.cgColor,
-        ] as CFArray
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.35, 0.72, 1.0]) {
-            ctx.drawLinearGradient(
-                gradient,
-                start: CGPoint(x: startX, y: midY),
-                end: CGPoint(x: startX + totalW, y: midY),
-                options: []
-            )
-        }
+    private func drawRadialGlow(
+        in ctx: CGContext,
+        center: CGPoint,
+        radius: CGFloat,
+        innerColor: CGColor,
+        midColor: CGColor
+    ) {
+        let transparent = NSColor(calibratedRed: 0, green: 0, blue: 0, alpha: 0).cgColor
+        let colors = [innerColor, midColor, transparent] as CFArray
+        guard let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: colors,
+            locations: [0.0, 0.45, 1.0]
+        ) else { return }
+        ctx.saveGState()
+        ctx.drawRadialGradient(
+            gradient,
+            startCenter: center,
+            startRadius: 0,
+            endCenter: center,
+            endRadius: radius,
+            options: []
+        )
         ctx.restoreGState()
     }
 }

@@ -1291,10 +1291,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.resetSession()
             self.showRetryStatus(L10n.tr("status.mic.changed"))
         }
-        audioEngine.onLevel = { [weak self] level in
+        audioEngine.onLevel = nil
+        audioEngine.onSpectrum = { [weak self] spectrum in
             DispatchQueue.main.async {
                 guard self?.sessionID == sid, self?.state == .recording else { return }
-                self?.floatingPanel.update(level: level)
+                self?.floatingPanel.update(spectrum: spectrum)
             }
         }
 
@@ -1576,12 +1577,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             logger.debug("Final transcript: \(trimmed, privacy: .private)")
             guard !trimmed.isEmpty else {
                 if let recordingMetrics, recordingMetrics.isTooShort {
+                    floatingPanel.setMode(.notice)
                     floatingPanel.update(text: L10n.tr("status.recording.too_short"))
                     guard await waitForActiveSession(nanoseconds: 1_000_000_000, sessionID: sid) else {
                         return
                     }
                     resetSession()
                 } else if let recordingMetrics, !recordingMetrics.containsVoice {
+                    floatingPanel.setMode(.notice)
                     floatingPanel.update(text: L10n.tr("status.recording.no_speech"))
                     guard await waitForActiveSession(nanoseconds: 1_500_000_000, sessionID: sid) else {
                         return
@@ -1654,13 +1657,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // can still be recovered through the menu without re-recording.
             lastTranscribedText = finalText
 
-            // Hide the HUD first, then give the source application a brief, bounded
-            // moment to reclaim the focused editor. This is intentionally not just
-            // `Task.yield()`: a zero-delay paste can land in the wrong responder.
+            // Keep the non-activating HUD visible during focus stabilization so it
+            // morphs seamlessly into the delivered confirmation without a hide/re-pop blink.
             state = .injecting
             floatingPanel.update(text: finalText)
 
-            floatingPanel.hide()
             guard await waitForActiveSession(
                 nanoseconds: Self.inputTargetStabilizationNanoseconds,
                 sessionID: sid
@@ -1683,19 +1684,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 failureDescription = L10n.tr("history.failure.cancelled")
             case .permissionDenied:
                 copyToPasteboard(finalText)
-                floatingPanel.show()
+                floatingPanel.setMode(.notice)
                 floatingPanel.update(text: L10n.tr("status.inject.no_accessibility"))
+                floatingPanel.show()
                 deliveryStatus = .copied
                 failureDescription = L10n.tr("history.failure.no_accessibility")
             case .targetChanged:
                 copyToPasteboard(finalText)
-                floatingPanel.show()
+                floatingPanel.setMode(.notice)
                 floatingPanel.update(text: L10n.tr("status.inject.target_changed"))
+                floatingPanel.show()
                 deliveryStatus = .copied
                 failureDescription = L10n.tr("history.failure.target_changed")
             case .pasteboardFailure:
-                floatingPanel.show()
+                floatingPanel.setMode(.notice)
                 floatingPanel.update(text: L10n.tr("status.inject.clipboard_error"))
+                floatingPanel.show()
                 deliveryStatus = .failed
                 failureDescription = L10n.tr("history.failure.clipboard_error")
             }
@@ -1805,7 +1809,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
                 deliveryDismissTask?.cancel()
                 deliveryDismissTask = Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: 950_000_000)
+                    try? await Task.sleep(nanoseconds: 580_000_000)
                     guard let self, !Task.isCancelled, self.state == .idle else { return }
                     self.floatingPanel.hide(style: .delivered)
                     self.deliveryDismissTask = nil

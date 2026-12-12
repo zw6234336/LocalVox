@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import XCTest
 @testable import VoiceInput
 
@@ -1202,7 +1203,7 @@ final class VoiceInputCoreTests: XCTestCase {
             languageLabel: "简体中文",
             styleLabel: WritingCleanupLevel.natural.displayName,
             isHandsFreeLocked: false,
-            elapsedClock: "00:05",
+            elapsedClock: "00:02",
             characterCount: 0,
             elapsedSeconds: nil,
             usesAIStage: true
@@ -1211,6 +1212,10 @@ final class VoiceInputCoreTests: XCTestCase {
         panel.update(metadata: metadata)
         panel.setMode(.recording)
         panel.update(level: 0.72)
+        panel.update(spectrum: AudioEngine.VoiceSpectrum(level: 0.78, low: 0.85, mid: 0.65, high: 0.30))
+
+        metadata.elapsedClock = "00:06"
+        panel.update(metadata: metadata)
 
         metadata.isHandsFreeLocked = true
         panel.update(metadata: metadata)
@@ -1236,5 +1241,30 @@ final class VoiceInputCoreTests: XCTestCase {
         panel.hide(style: .delivered)
         panel.hide(style: .cancelled)
         panel.hide(style: .standard)
+    }
+
+    func testAudioEngineSpectrumDistinguishesLowMidHighBands() throws {
+        func makeSineBuffer(frequency: Float, sampleRate: Double = 48000, frames: Int = 4096) throws -> AVAudioPCMBuffer {
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+            buffer.frameLength = AVAudioFrameCount(frames)
+            let channel = try XCTUnwrap(buffer.floatChannelData?[0])
+            for i in 0..<frames {
+                channel[i] = 0.25 * sinf(2.0 * .pi * frequency * Float(i) / Float(sampleRate))
+            }
+            return buffer
+        }
+
+        let lowSpec = AudioEngine.computeSpectrum(buffer: try makeSineBuffer(frequency: 180))
+        XCTAssertGreaterThan(lowSpec.level, 0.1)
+        XCTAssertGreaterThan(lowSpec.low, lowSpec.high)
+
+        let midSpec = AudioEngine.computeSpectrum(buffer: try makeSineBuffer(frequency: 1000))
+        XCTAssertGreaterThan(midSpec.mid, midSpec.low)
+        XCTAssertGreaterThan(midSpec.mid, midSpec.high * 0.5)
+
+        let highSpec = AudioEngine.computeSpectrum(buffer: try makeSineBuffer(frequency: 4500))
+        XCTAssertGreaterThan(highSpec.level, 0.1)
+        XCTAssertGreaterThan(highSpec.high, highSpec.low)
     }
 }

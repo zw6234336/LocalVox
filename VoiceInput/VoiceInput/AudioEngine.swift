@@ -14,8 +14,18 @@ final class AudioEngine {
         var containsVoice: Bool { voicedDuration >= 0.15 }
     }
 
+    struct VoiceSpectrum: Equatable {
+        let level: Float
+        let low: Float
+        let mid: Float
+        let high: Float
+
+        static let silent = VoiceSpectrum(level: 0, low: 0, mid: 0, high: 0)
+    }
+
     var onBuffer: ((AVAudioPCMBuffer, AVAudioTime) -> Void)?
     var onLevel: ((Float) -> Void)?
+    var onSpectrum: ((VoiceSpectrum) -> Void)?
     var onInputInterrupted: (() -> Void)?
 
     private var engine = AVAudioEngine()
@@ -111,10 +121,11 @@ final class AudioEngine {
             inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, time in
                 guard let self = self else { return }
 
-                // Compute RMS level
-                let level = Self.computeRMS(buffer: buffer)
-                self.record(level: level, buffer: buffer)
-                self.onLevel?(level)
+                // Compute RMS level and 3-band vocal spectrum
+                let spectrum = Self.computeSpectrum(buffer: buffer)
+                self.record(level: spectrum.level, buffer: buffer)
+                self.onLevel?(spectrum.level)
+                self.onSpectrum?(spectrum)
                 self.onBuffer?(buffer, time)
 
                 // Write to file
@@ -217,11 +228,39 @@ final class AudioEngine {
         }
     }
 
-    private static func computeRMS(buffer: AVAudioPCMBuffer) -> Float {
-        guard let channelData = buffer.floatChannelData else { return 0 }
+    static func computeSpectrum(buffer: AVAudioPCMBuffer) -> VoiceSpectrum {
+        let sampleRate = Float(buffer.format.sampleRate)
+        guard sampleRate.isFinite, sampleRate > 0,
+              let channelData = buffer.floatChannelData else {
+            return .silent
+        }
         let channelCount = Int(buffer.format.channelCount)
         let frameLength = Int(buffer.frameLength)
-        guard frameLength > 0 else { return 0 }
+        guard channelCount > 0, frameLength > 0 else {
+            return .silent
+        }
+
+        // Single-pass cascaded 1-pole IIR crossover on channel 0 for zero-allocation
+        // low (<350Hz), mid (350-2200Hz), and high (>2200Hz) speech energy estimation.
+        let alphaLow = 1.0 - expf(-2.0 * .pi * 350.0 / sampleRate)
+        let alphaMid = 1.0 - expf(-2.0 * .pi * 2200.0 / sampleRate)
+        var lpLow: Float = 0
+        var lpMid: Float = 0
+        var lowSum: Float = 0
+        var midSum: Float = 0
+        var highSum: Float = 0
+
+        let ch0 = channelData[0]
+        for frame in 0..<frameLength {
+            let s = ch0[frame]
+            lpLow += alphaLow * (s - lpLow)
+            lpMid += alphaMid * (s - lpMid)
+            let midS = lpMid - lpLow
+            let highS = s - lpMid
+            lowSum += lpLow * lpLow
+            midSum += midS * midS
+            highSum += highS * highS
+        }
 
         var sum: Float = 0
         for channel in 0..<channelCount {
@@ -232,9 +271,17 @@ final class AudioEngine {
             }
         }
 
-        let rms = sqrtf(sum / Float(frameLength * channelCount))
-        let normalized = min(1.0, rms * 5.0)
-        return normalized
+        let totalRms = sqrtf(sum / Float(frameLength * channelCount))
+        let n = Float(frameLength)
+        let level = min(1.0, totalRms * 5.0)
+        let low = min(1.0, sqrtf(lowSum / n) * 5.5)
+        let mid = min(1.0, sqrtf(midSum / n) * 6.5)
+        let high = min(1.0, sqrtf(highSum / n) * 11.0)
+        return VoiceSpectrum(level: level, low: low, mid: mid, high: high)
+    }
+
+    private static func computeRMS(buffer: AVAudioPCMBuffer) -> Float {
+        computeSpectrum(buffer: buffer).level
     }
 
     enum InputError: LocalizedError {
