@@ -252,10 +252,14 @@
 "settings.general.recognition.hint" = "ローカル／クラウド ASR と Apple 音声認識の優先順位を設定します。";
 "settings.general.recognition.mode_label" = "方式:";
 "settings.general.recognition.title" = "認識モード";
-"settings.general.tools.hint" = "履歴の保存、ローカル定型スニペット、クリップボード変換を管理します。";
-"settings.general.tools.title" = "履歴とツール";
+"settings.general.tools.hint" = "フローティング HUD テーマ、履歴保存、スニペット、クリップボード変換を管理します。";
+"settings.general.tools.title" = "外観・履歴とツール";
 "settings.header.subtitle" = "録音トリガーキー、音声認識、テキスト補正、個人辞書を設定します。すべてのキーはローカルのキーチェーンにのみ保存されます。";
 "settings.header.title" = "LocalVox 設定";
+"settings.hud_theme.acoustic_tech" = "アコースティック・ストリーム（モダン）";
+"settings.hud_theme.ink_wash" = "淡墨水墨（宣紙と墨飛白）";
+"settings.hud_theme.label" = "HUD テーマ:";
+"settings.hud_theme.porcelain_blue" = "天青青花（青磁と煙雨）";
 "settings.interface_language.label" = "表示言語:";
 "settings.key.hide.accessibility" = "API キーを隠す";
 "settings.key.show.accessibility" = "API キーを表示";

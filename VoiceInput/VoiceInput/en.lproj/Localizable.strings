@@ -252,10 +252,14 @@
 "settings.general.recognition.hint" = "Choose whether local/cloud ASR or Apple Speech runs first.";
 "settings.general.recognition.mode_label" = "Strategy:";
 "settings.general.recognition.title" = "Recognition Strategy";
-"settings.general.tools.hint" = "Manage local history saving, voice snippets, and explicit clipboard transforms.";
-"settings.general.tools.title" = "History & Text Tools";
+"settings.general.tools.hint" = "Customize floating HUD theme, local history, snippets, and clipboard transforms.";
+"settings.general.tools.title" = "Appearance, History & Tools";
 "settings.header.subtitle" = "Configure trigger key, speech recognition, AI refinement, and dictionary. All keys stay in Keychain.";
 "settings.header.title" = "LocalVox Settings";
+"settings.hud_theme.acoustic_tech" = "Acoustic Stream (Modern Glass)";
+"settings.hud_theme.ink_wash" = "Chinese Ink Wash (Xuan Paper)";
+"settings.hud_theme.label" = "HUD Theme:";
+"settings.hud_theme.porcelain_blue" = "Porcelain Blue (Celadon & Rain)";
 "settings.interface_language.label" = "Language:";
 "settings.key.hide.accessibility" = "Hide API key";
 "settings.key.show.accessibility" = "Show API key";

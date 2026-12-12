@@ -31,6 +31,8 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     private var toolsSectionTitleLabel: NSTextField!
     private var toolsSectionHintLabel: NSTextField!
+    private var hudThemeLabel: NSTextField!
+    private var hudThemePopup: NSPopUpButton!
     private var historyEnabledCheckbox: NSButton!
     private var snippetsButton: NSButton!
     private var normalizeWhitespaceButton: NSButton!
@@ -118,6 +120,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     var onRecordingTriggerChanged: ((KeyMonitor.Trigger) -> Void)?
     var onRecordingTriggerCaptureChanged: ((Bool) -> Void)?
     var onPreferencesChanged: (() -> Void)?
+    var onHUDThemeChanged: ((FloatingHUDTheme) -> Void)?
     var onRecognitionModeChanged: (() -> Void)?
     var onOpenSnippets: (() -> Void)?
     var onTransformClipboard: ((SelectionTransform) -> Void)?
@@ -282,9 +285,9 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     private func setupGeneralTab(in view: NSView) {
         // Card 1: Trigger Key & Hands-Free
-        view.addSubview(makeSectionCard(y: 318, height: 132))
+        view.addSubview(makeSectionCard(y: 336, height: 114))
 
-        let triggerIcon = NSImageView(frame: NSRect(x: padding, y: 414, width: 18, height: 18))
+        let triggerIcon = NSImageView(frame: NSRect(x: padding, y: 418, width: 18, height: 18))
         triggerIcon.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)
         triggerIcon.contentTintColor = .controlAccentColor
         triggerIcon.imageScaling = .scaleProportionallyUpOrDown
@@ -292,45 +295,45 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
         triggerTitleLabel = NSTextField(labelWithString: L10n.tr("settings.trigger.title"))
         triggerTitleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        triggerTitleLabel.frame = NSRect(x: padding + 26, y: 413, width: 136, height: 20)
+        triggerTitleLabel.frame = NSRect(x: padding + 26, y: 417, width: 136, height: 20)
         view.addSubview(triggerTitleLabel)
 
         recordingTriggerValueLabel = NSTextField(labelWithString: "")
         recordingTriggerValueLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
         recordingTriggerValueLabel.textColor = .labelColor
-        recordingTriggerValueLabel.frame = NSRect(x: padding + 168, y: 413, width: 140, height: 20)
+        recordingTriggerValueLabel.frame = NSRect(x: padding + 168, y: 417, width: 140, height: 20)
         view.addSubview(recordingTriggerValueLabel)
 
         recordingTriggerCaptureButton = NSButton(title: L10n.tr("settings.trigger.rebind"), target: self, action: #selector(beginRecordingTriggerCapture))
         recordingTriggerCaptureButton.bezelStyle = .rounded
-        recordingTriggerCaptureButton.frame = NSRect(x: windowWidth - padding - 104 - 8 - 104, y: 409, width: 104, height: 28)
+        recordingTriggerCaptureButton.frame = NSRect(x: windowWidth - padding - 104 - 8 - 104, y: 413, width: 104, height: 28)
         recordingTriggerCaptureButton.toolTip = L10n.tr("settings.trigger.rebind.tooltip")
         view.addSubview(recordingTriggerCaptureButton)
 
         recordingTriggerResetButton = NSButton(title: L10n.tr("settings.trigger.reset_fn"), target: self, action: #selector(resetRecordingTrigger))
         recordingTriggerResetButton.bezelStyle = .rounded
-        recordingTriggerResetButton.frame = NSRect(x: windowWidth - padding - 104, y: 409, width: 104, height: 28)
+        recordingTriggerResetButton.frame = NSRect(x: windowWidth - padding - 104, y: 413, width: 104, height: 28)
         view.addSubview(recordingTriggerResetButton)
 
         triggerHintLabel = NSTextField(labelWithString: L10n.tr("settings.trigger.hint"))
         triggerHintLabel.font = .systemFont(ofSize: 11)
         triggerHintLabel.textColor = .secondaryLabelColor
-        triggerHintLabel.frame = NSRect(x: padding + 26, y: 386, width: windowWidth - padding * 2 - 26, height: 16)
+        triggerHintLabel.frame = NSRect(x: padding + 26, y: 392, width: windowWidth - padding * 2 - 26, height: 16)
         view.addSubview(triggerHintLabel)
 
         handsFreeCheckbox = makeCheckbox(
             title: L10n.tr("menu.hotkey.handsfree"),
-            frame: NSRect(x: padding + 24, y: 342, width: windowWidth - padding * 2 - 24, height: 22),
+            frame: NSRect(x: padding + 24, y: 354, width: windowWidth - padding * 2 - 24, height: 22),
             action: #selector(handsFreeChanged)
         )
         view.addSubview(handsFreeCheckbox)
 
         // Card 2: Recognition Strategy
-        view.addSubview(makeSectionCard(y: 166, height: 140))
+        view.addSubview(makeSectionCard(y: 200, height: 126))
 
         let recognitionHeader = layoutSectionHeader(
             in: view,
-            y: 278,
+            y: 298,
             title: L10n.tr("settings.general.recognition.title"),
             hint: L10n.tr("settings.general.recognition.hint"),
             symbolName: "waveform"
@@ -338,10 +341,10 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         recognitionSectionTitleLabel = recognitionHeader.titleLabel
         recognitionSectionHintLabel = recognitionHeader.hintLabel
 
-        recognitionModeLabel = makeLabel(L10n.tr("settings.general.recognition.mode_label"), y: 218)
+        recognitionModeLabel = makeLabel(L10n.tr("settings.general.recognition.mode_label"), y: 242)
         view.addSubview(recognitionModeLabel)
 
-        recognitionModePopup = NSPopUpButton(frame: NSRect(x: fieldX, y: 216, width: fieldWidth, height: 26), pullsDown: false)
+        recognitionModePopup = NSPopUpButton(frame: NSRect(x: fieldX, y: 240, width: fieldWidth, height: 26), pullsDown: false)
         for mode in RecognitionMode.allCases {
             recognitionModePopup.addItem(withTitle: mode.displayName)
         }
@@ -351,17 +354,17 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
         skipAppleSpeechCheckbox = makeCheckbox(
             title: L10n.tr("menu.recognition.skip_apple_speech"),
-            frame: NSRect(x: fieldX, y: 182, width: fieldWidth, height: 22),
+            frame: NSRect(x: fieldX, y: 212, width: fieldWidth, height: 22),
             action: #selector(skipAppleSpeechChanged)
         )
         view.addSubview(skipAppleSpeechCheckbox)
 
-        // Card 3: History & Quick Tools
-        view.addSubview(makeSectionCard(y: 12, height: 142))
+        // Card 3: Appearance, History & Quick Tools
+        view.addSubview(makeSectionCard(y: 12, height: 178))
 
         let toolsHeader = layoutSectionHeader(
             in: view,
-            y: 126,
+            y: 162,
             title: L10n.tr("settings.general.tools.title"),
             hint: L10n.tr("settings.general.tools.hint"),
             symbolName: "wand.and.stars"
@@ -369,28 +372,39 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         toolsSectionTitleLabel = toolsHeader.titleLabel
         toolsSectionHintLabel = toolsHeader.hintLabel
 
+        hudThemeLabel = makeLabel(L10n.tr("settings.hud_theme.label"), y: 110)
+        view.addSubview(hudThemeLabel)
+
+        hudThemePopup = NSPopUpButton(frame: NSRect(x: fieldX, y: 108, width: fieldWidth, height: 26), pullsDown: false)
+        for theme in FloatingHUDTheme.allCases {
+            hudThemePopup.addItem(withTitle: theme.displayName)
+        }
+        hudThemePopup.target = self
+        hudThemePopup.action = #selector(hudThemeChanged)
+        view.addSubview(hudThemePopup)
+
         historyEnabledCheckbox = makeCheckbox(
             title: L10n.tr("menu.history.save"),
-            frame: NSRect(x: padding, y: 74, width: windowWidth - padding * 2, height: 22),
+            frame: NSRect(x: padding, y: 76, width: windowWidth - padding * 2, height: 22),
             action: #selector(historyEnabledChanged)
         )
         view.addSubview(historyEnabledCheckbox)
 
         snippetsButton = NSButton(title: L10n.tr("menu.snippets"), target: self, action: #selector(openSnippetsAction))
         snippetsButton.bezelStyle = .rounded
-        snippetsButton.frame = NSRect(x: padding, y: 38, width: 180, height: 28)
+        snippetsButton.frame = NSRect(x: padding, y: 40, width: 180, height: 28)
         view.addSubview(snippetsButton)
 
         normalizeWhitespaceButton = NSButton(title: SelectionTransform.normalizeWhitespace.displayName, target: self, action: #selector(normalizeWhitespaceAction))
         normalizeWhitespaceButton.bezelStyle = .rounded
         normalizeWhitespaceButton.toolTip = SelectionTransform.normalizeWhitespace.detail
-        normalizeWhitespaceButton.frame = NSRect(x: padding + 190, y: 38, width: 206, height: 28)
+        normalizeWhitespaceButton.frame = NSRect(x: padding + 190, y: 40, width: 206, height: 28)
         view.addSubview(normalizeWhitespaceButton)
 
         markdownListButton = NSButton(title: SelectionTransform.markdownList.displayName, target: self, action: #selector(markdownListAction))
         markdownListButton.bezelStyle = .rounded
         markdownListButton.toolTip = SelectionTransform.markdownList.detail
-        markdownListButton.frame = NSRect(x: windowWidth - padding - 218, y: 38, width: 218, height: 28)
+        markdownListButton.frame = NSRect(x: windowWidth - padding - 218, y: 40, width: 218, height: 28)
         view.addSubview(markdownListButton)
 
         transformNoteLabel = NSTextField(labelWithString: L10n.tr("menu.clipboard_transform.note"))
@@ -914,6 +928,11 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             : true
         skipAppleSpeechCheckbox?.state = skipApple ? .on : .off
 
+        let hudTheme = FloatingHUDTheme.current(defaults: defaults)
+        if let themeIndex = FloatingHUDTheme.allCases.firstIndex(of: hudTheme) {
+            hudThemePopup?.selectItem(at: themeIndex)
+        }
+
         let historyEnabled = defaults.object(forKey: PreferenceKey.historyEnabled) != nil
             ? defaults.bool(forKey: PreferenceKey.historyEnabled)
             : true
@@ -1014,6 +1033,16 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
         toolsSectionTitleLabel?.stringValue = L10n.tr("settings.general.tools.title")
         toolsSectionHintLabel?.stringValue = L10n.tr("settings.general.tools.hint")
+        hudThemeLabel?.stringValue = L10n.tr("settings.hud_theme.label")
+        let selectedThemeIndex = hudThemePopup?.indexOfSelectedItem ?? -1
+        if let popup = hudThemePopup {
+            for (index, theme) in FloatingHUDTheme.allCases.enumerated() where index < popup.numberOfItems {
+                popup.item(at: index)?.title = theme.displayName
+            }
+            if selectedThemeIndex >= 0 && selectedThemeIndex < popup.numberOfItems {
+                popup.selectItem(at: selectedThemeIndex)
+            }
+        }
         historyEnabledCheckbox?.title = L10n.tr("menu.history.save")
         snippetsButton?.title = L10n.tr("menu.snippets")
         normalizeWhitespaceButton?.title = SelectionTransform.normalizeWhitespace.displayName
@@ -1150,6 +1179,14 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     @objc private func skipAppleSpeechChanged() {
         UserDefaults.standard.set(skipAppleSpeechCheckbox.state == .on, forKey: PreferenceKey.disableAppleSpeechPreview)
         onRecognitionModeChanged?()
+    }
+
+    @objc private func hudThemeChanged() {
+        let index = hudThemePopup.indexOfSelectedItem
+        guard FloatingHUDTheme.allCases.indices.contains(index) else { return }
+        let theme = FloatingHUDTheme.allCases[index]
+        UserDefaults.standard.set(theme.rawValue, forKey: FloatingHUDTheme.preferenceKey)
+        onHUDThemeChanged?(theme)
     }
 
     @objc private func historyEnabledChanged() {

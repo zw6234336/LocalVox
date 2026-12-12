@@ -794,6 +794,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             controller.onPreferencesChanged = { [weak self] in
                 self?.rebuildMenu()
             }
+            controller.onHUDThemeChanged = { [weak self] _ in
+                guard let self else { return }
+                self.floatingPanel.reloadTheme()
+                if self.state == .idle {
+                    self.floatingPanel.previewThemeBriefly()
+                }
+            }
             controller.onRecognitionModeChanged = { [weak self] in
                 self?.rebuildMenu()
                 self?.requestSpeechAuthorizationIfNeeded()

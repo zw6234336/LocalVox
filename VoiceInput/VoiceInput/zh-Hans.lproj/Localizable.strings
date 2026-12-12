@@ -252,10 +252,14 @@
 "settings.general.recognition.hint" = "选择优先使用本机/云端 ASR，还是 Apple 系统语音识别。";
 "settings.general.recognition.mode_label" = "识别策略:";
 "settings.general.recognition.title" = "识别策略";
-"settings.general.tools.hint" = "管理本机转写历史记录、本地文本片段与剪贴板文本变换。";
-"settings.general.tools.title" = "历史与快捷工具";
+"settings.general.tools.hint" = "切换悬浮窗主题外观，管理本机转写历史、文本片段与剪贴板变换。";
+"settings.general.tools.title" = "外观、历史与工具";
 "settings.header.subtitle" = "配置录音触发键、识别服务、文本优化与个人术语，所有密钥仅保存在本机钥匙串。";
 "settings.header.title" = "LocalVox 设置";
+"settings.hud_theme.acoustic_tech" = "星流科技（自适应磨砂玻璃）";
+"settings.hud_theme.ink_wash" = "淡墨水墨（宣纸墨浪 · 飞白墨点）";
+"settings.hud_theme.label" = "悬浮窗主题:";
+"settings.hud_theme.porcelain_blue" = "天青青花（雨过天青 · 釉珠微雨）";
 "settings.interface_language.label" = "界面语言:";
 "settings.key.hide.accessibility" = "隐藏密钥";
 "settings.key.show.accessibility" = "显示密钥";

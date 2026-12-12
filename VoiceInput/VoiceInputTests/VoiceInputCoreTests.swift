@@ -1267,4 +1267,45 @@ final class VoiceInputCoreTests: XCTestCase {
         XCTAssertGreaterThan(highSpec.level, 0.1)
         XCTAssertGreaterThan(highSpec.high, highSpec.low)
     }
+
+    @MainActor
+    func testFloatingHUDThemePersistsAndSwitchesCleanly() throws {
+        let suiteName = "VoiceInputTests.HUDTheme.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        XCTAssertEqual(FloatingHUDTheme.current(defaults: defaults), FloatingHUDTheme.defaultTheme)
+
+        defaults.set("porcelainInk", forKey: FloatingHUDTheme.preferenceKey)
+        XCTAssertEqual(FloatingHUDTheme.current(defaults: defaults), .porcelainBlue)
+
+        for theme in FloatingHUDTheme.allCases {
+            defaults.set(theme.rawValue, forKey: FloatingHUDTheme.preferenceKey)
+            XCTAssertEqual(FloatingHUDTheme.current(defaults: defaults), theme)
+            XCTAssertFalse(theme.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+
+        let previousRaw = UserDefaults.standard.string(forKey: FloatingHUDTheme.preferenceKey)
+        defer {
+            if let previousRaw {
+                UserDefaults.standard.set(previousRaw, forKey: FloatingHUDTheme.preferenceKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: FloatingHUDTheme.preferenceKey)
+            }
+        }
+
+        let panel = FloatingPanel()
+        for theme in FloatingHUDTheme.allCases {
+            FloatingPanel.activeTheme = theme
+            panel.reloadTheme()
+            panel.setMode(.recording)
+            panel.update(spectrum: AudioEngine.VoiceSpectrum(level: 0.55, low: 0.62, mid: 0.45, high: 0.28))
+            panel.setMode(.finalizing)
+            panel.setMode(.refining)
+            panel.setMode(.delivered)
+            panel.setMode(.result)
+            panel.setMode(.notice)
+        }
+    }
 }

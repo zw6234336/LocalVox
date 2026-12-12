@@ -252,10 +252,14 @@
 "settings.general.recognition.hint" = "로컬/클라우드 ASR과 Apple 음성 인식 중 우선 실행할 방식을 선택합니다.";
 "settings.general.recognition.mode_label" = "전략:";
 "settings.general.recognition.title" = "인식 전략";
-"settings.general.tools.hint" = "로컬 기록 저장, 음성 스니펫, 클립보드 변환 도구를 관리합니다.";
-"settings.general.tools.title" = "기록 및 도구";
+"settings.general.tools.hint" = "플로팅 HUD 테마, 로컬 기록 저장, 음성 스니펫, 클립보드 변환 도구를 관리합니다.";
+"settings.general.tools.title" = "외관, 기록 및 도구";
 "settings.header.subtitle" = "녹음 트리거 키, 음성 인식, AI 보정 및 개인 사전을 설정합니다. 모든 키는 로컬 키체인에만 저장됩니다.";
 "settings.header.title" = "LocalVox 설정";
+"settings.hud_theme.acoustic_tech" = "어쿠스틱 스트림 (모던 글래스)";
+"settings.hud_theme.ink_wash" = "담묵 수묵화 (선지와 먹물)";
+"settings.hud_theme.label" = "HUD 테마:";
+"settings.hud_theme.porcelain_blue" = "천청 청화 (청자와 안개비)";
 "settings.interface_language.label" = "언어:";
 "settings.key.hide.accessibility" = "API 키 숨기기";
 "settings.key.show.accessibility" = "API 키 표시";

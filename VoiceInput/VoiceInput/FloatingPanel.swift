@@ -18,6 +18,37 @@ enum FloatingPanelDismissStyle {
     case cancelled
 }
 
+enum FloatingHUDTheme: String, CaseIterable {
+    case porcelainBlue
+    case inkWash
+    case acousticTech
+
+    static let preferenceKey = "floatingHUDTheme"
+    static let defaultTheme: FloatingHUDTheme = .porcelainBlue
+
+    static func current(defaults: UserDefaults = .standard) -> FloatingHUDTheme {
+        guard let raw = defaults.string(forKey: preferenceKey) else {
+            return defaultTheme
+        }
+        if raw == "porcelainInk" {
+            return .porcelainBlue
+        }
+        return FloatingHUDTheme(rawValue: raw) ?? defaultTheme
+    }
+
+    var displayName: String {
+        switch self {
+        case .porcelainBlue: return L10n.tr("settings.hud_theme.porcelain_blue")
+        case .inkWash: return L10n.tr("settings.hud_theme.ink_wash")
+        case .acousticTech: return L10n.tr("settings.hud_theme.acoustic_tech")
+        }
+    }
+
+    var usesTraditionalSeal: Bool {
+        self == .porcelainBlue || self == .inkWash
+    }
+}
+
 struct FloatingHUDMetadata: Equatable {
     var targetAppName: String?
     var engineBadge: String
@@ -57,6 +88,10 @@ final class FloatingPanel {
 
     var onRefine: (() -> Void)?
 
+    static var activeTheme: FloatingHUDTheme {
+        get { FloatingHUDTheme.current() }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: FloatingHUDTheme.preferenceKey) }
+    }
     static let panelHeight: CGFloat = 46
     static let cornerRadius: CGFloat = 23
     private static let recordingWidth: CGFloat = 212
@@ -241,6 +276,40 @@ final class FloatingPanel {
         adjustWidth()
     }
 
+    func reloadTheme() {
+        contentView.reloadTheme()
+        if panel.isVisible {
+            adjustWidth()
+        }
+    }
+
+    func previewThemeBriefly() {
+        visibilityGeneration += 1
+        contentView.updateMetadata(.default)
+        contentView.updateText("")
+        contentView.setMode(.recording)
+        contentView.reloadTheme()
+        show()
+        let gen = visibilityGeneration
+
+        let pulses: [(TimeInterval, AudioEngine.VoiceSpectrum)] = [
+            (0.10, AudioEngine.VoiceSpectrum(level: 0.42, low: 0.48, mid: 0.36, high: 0.25)),
+            (0.55, AudioEngine.VoiceSpectrum(level: 0.62, low: 0.70, mid: 0.54, high: 0.38)),
+            (1.05, AudioEngine.VoiceSpectrum(level: 0.18, low: 0.20, mid: 0.16, high: 0.10)),
+            (1.45, .silent)
+        ]
+        for (delay, spectrum) in pulses {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.visibilityGeneration == gen else { return }
+                self.update(spectrum: spectrum)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.90) { [weak self] in
+            guard let self, self.visibilityGeneration == gen else { return }
+            self.hide(style: .standard)
+        }
+    }
+
     // MARK: - Layout
 
     private func adjustWidth() {
@@ -298,9 +367,12 @@ private final class ParticleStreamCapsuleView: NSView {
     private let glassTintLayer = CALayer()
     private let stageCanvas: AcousticParticleStageView
     private let borderLayer = CAShapeLayer()
+    private let innerPorcelainRimLayer = CAShapeLayer()
 
     private let leftDotLayer = CALayer()
     private let leftGlyphView: NSImageView
+    private let sealStampContainer = NSView()
+    private let sealStampLabel = NSTextField(labelWithString: "")
     private let rightWhisperLabel: NSTextField
     private let textLabel: NSTextField
     private let refineButton: NSButton
@@ -342,6 +414,23 @@ private final class ParticleStreamCapsuleView: NSView {
         leftGlyphView = NSImageView(frame: NSRect(x: 11, y: (frame.height - 10) / 2, width: 10, height: 10))
         leftGlyphView.imageScaling = .scaleProportionallyUpOrDown
         leftGlyphView.isHidden = true
+
+        sealStampContainer.frame = NSRect(x: 10.5, y: (frame.height - 17) / 2, width: 17, height: 17)
+        sealStampContainer.wantsLayer = true
+        sealStampContainer.layer?.cornerRadius = 3.5
+        sealStampContainer.layer?.masksToBounds = true
+        sealStampContainer.isHidden = true
+
+        sealStampLabel.alignment = .center
+        sealStampLabel.isEditable = false
+        sealStampLabel.isSelectable = false
+        sealStampLabel.isBezeled = false
+        sealStampLabel.drawsBackground = false
+        sealStampLabel.maximumNumberOfLines = 1
+        sealStampLabel.font = NSFont(name: "STSongti-SC-Bold", size: 9.5)
+            ?? NSFont(name: "Songti SC", size: 9.5)
+            ?? NSFont.systemFont(ofSize: 9.5, weight: .semibold)
+        sealStampContainer.addSubview(sealStampLabel)
 
         rightWhisperLabel = NSTextField(labelWithString: "")
         rightWhisperLabel.alignment = .right
@@ -389,8 +478,13 @@ private final class ParticleStreamCapsuleView: NSView {
         updateGlassBackdrop()
 
         borderLayer.fillColor = NSColor.clear.cgColor
-        borderLayer.lineWidth = 0.9
+        borderLayer.lineWidth = (FloatingPanel.activeTheme == .porcelainBlue) ? 1.0 : ((FloatingPanel.activeTheme == .inkWash) ? 0.95 : 0.9)
         borderLayer.strokeColor = NSColor.white.withAlphaComponent(0.13).cgColor
+
+        innerPorcelainRimLayer.fillColor = NSColor.clear.cgColor
+        innerPorcelainRimLayer.lineWidth = (FloatingPanel.activeTheme == .porcelainBlue) ? 0.85 : 0.55
+        innerPorcelainRimLayer.strokeColor = NSColor.clear.cgColor
+        innerPorcelainRimLayer.isHidden = true
 
         leftDotLayer.cornerRadius = 3.0
 
@@ -400,8 +494,10 @@ private final class ParticleStreamCapsuleView: NSView {
         addSubview(vfxBackground)
         addSubview(stageCanvas)
         layer?.addSublayer(borderLayer)
+        layer?.addSublayer(innerPorcelainRimLayer)
         layer?.addSublayer(leftDotLayer)
         addSubview(leftGlyphView)
+        addSubview(sealStampContainer)
         addSubview(rightWhisperLabel)
         addSubview(textLabel)
         addSubview(refineButton)
@@ -434,12 +530,18 @@ private final class ParticleStreamCapsuleView: NSView {
 
     private func updateGlassBackdrop() {
         let dark = isDarkAppearance
+        let theme = FloatingPanel.activeTheme
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if dark {
-            glassTintLayer.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.09, alpha: 0.24).cgColor
-        } else {
-            glassTintLayer.backgroundColor = NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.16).cgColor
+        switch theme {
+        case .porcelainBlue, .inkWash:
+            glassTintLayer.backgroundColor = NSColor.clear.cgColor
+        case .acousticTech:
+            if dark {
+                glassTintLayer.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.09, alpha: 0.24).cgColor
+            } else {
+                glassTintLayer.backgroundColor = NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.16).cgColor
+            }
         }
         CATransaction.commit()
 
@@ -448,10 +550,40 @@ private final class ParticleStreamCapsuleView: NSView {
             refineButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.11).cgColor
             refineButton.layer?.borderColor = NSColor.white.withAlphaComponent(0.20).cgColor
         } else {
-            refineButton.contentTintColor = NSColor(calibratedRed: 0.10, green: 0.13, blue: 0.18, alpha: 0.88)
-            refineButton.layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.20, alpha: 0.06).cgColor
-            refineButton.layer?.borderColor = NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.20, alpha: 0.14).cgColor
+            switch theme {
+            case .porcelainBlue:
+                refineButton.contentTintColor = NSColor(calibratedRed: 0.08, green: 0.24, blue: 0.42, alpha: 0.90)
+                refineButton.layer?.backgroundColor = NSColor(calibratedRed: 0.17, green: 0.42, blue: 0.64, alpha: 0.10).cgColor
+                refineButton.layer?.borderColor = NSColor(calibratedRed: 0.17, green: 0.42, blue: 0.64, alpha: 0.22).cgColor
+            case .inkWash:
+                refineButton.contentTintColor = NSColor(calibratedRed: 0.18, green: 0.19, blue: 0.21, alpha: 0.90)
+                refineButton.layer?.backgroundColor = NSColor(calibratedRed: 0.18, green: 0.19, blue: 0.21, alpha: 0.08).cgColor
+                refineButton.layer?.borderColor = NSColor(calibratedRed: 0.18, green: 0.19, blue: 0.21, alpha: 0.20).cgColor
+            case .acousticTech:
+                refineButton.contentTintColor = NSColor(calibratedRed: 0.10, green: 0.13, blue: 0.18, alpha: 0.88)
+                refineButton.layer?.backgroundColor = NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.20, alpha: 0.06).cgColor
+                refineButton.layer?.borderColor = NSColor(calibratedRed: 0.08, green: 0.12, blue: 0.20, alpha: 0.14).cgColor
+            }
         }
+    }
+
+    func reloadTheme() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        switch FloatingPanel.activeTheme {
+        case .porcelainBlue:
+            borderLayer.lineWidth = 1.0
+            innerPorcelainRimLayer.lineWidth = 0.85
+        case .inkWash:
+            borderLayer.lineWidth = 0.95
+            innerPorcelainRimLayer.lineWidth = 0.55
+        case .acousticTech:
+            borderLayer.lineWidth = 0.9
+        }
+        CATransaction.commit()
+        updateGlassBackdrop()
+        renderContent()
+        stageCanvas.needsDisplay = true
     }
 
     // MARK: - Public Updates
@@ -525,6 +657,9 @@ private final class ParticleStreamCapsuleView: NSView {
         rightWhisperLabel.alphaValue = 0
         leftGlyphView.isHidden = true
         leftDotLayer.isHidden = true
+        sealStampContainer.isHidden = true
+        sealStampContainer.layer?.removeAnimation(forKey: "sealBreath")
+        sealStampLabel.stringValue = ""
         rightWhisperLabel.isHidden = true
         textLabel.isHidden = true
         refineButton.isHidden = true
@@ -613,12 +748,32 @@ private final class ParticleStreamCapsuleView: NSView {
         updateBorderAppearance()
 
         let dark = isDarkAppearance
-        let primaryTextColor = dark
-            ? NSColor.white.withAlphaComponent(0.94)
-            : NSColor(calibratedRed: 0.09, green: 0.11, blue: 0.15, alpha: 0.88)
-        let whisperTextColor = dark
-            ? NSColor.white.withAlphaComponent(0.44)
-            : NSColor(calibratedRed: 0.12, green: 0.15, blue: 0.20, alpha: 0.48)
+        let theme = FloatingPanel.activeTheme
+        let primaryTextColor: NSColor
+        let whisperTextColor: NSColor
+        switch theme {
+        case .porcelainBlue:
+            primaryTextColor = dark
+                ? NSColor(calibratedRed: 0.94, green: 0.97, blue: 0.995, alpha: 0.94)
+                : NSColor(calibratedRed: 0.08, green: 0.20, blue: 0.34, alpha: 0.92)
+            whisperTextColor = dark
+                ? NSColor(calibratedRed: 0.68, green: 0.81, blue: 0.91, alpha: 0.56)
+                : NSColor(calibratedRed: 0.18, green: 0.34, blue: 0.50, alpha: 0.56)
+        case .inkWash:
+            primaryTextColor = dark
+                ? NSColor(calibratedRed: 0.93, green: 0.92, blue: 0.90, alpha: 0.94)
+                : NSColor(calibratedRed: 0.10, green: 0.105, blue: 0.115, alpha: 0.92)
+            whisperTextColor = dark
+                ? NSColor(calibratedRed: 0.66, green: 0.68, blue: 0.70, alpha: 0.54)
+                : NSColor(calibratedRed: 0.34, green: 0.35, blue: 0.37, alpha: 0.56)
+        case .acousticTech:
+            primaryTextColor = dark
+                ? NSColor.white.withAlphaComponent(0.94)
+                : NSColor(calibratedRed: 0.09, green: 0.11, blue: 0.15, alpha: 0.88)
+            whisperTextColor = dark
+                ? NSColor.white.withAlphaComponent(0.44)
+                : NSColor(calibratedRed: 0.12, green: 0.15, blue: 0.20, alpha: 0.48)
+        }
 
         switch currentMode {
         case .recording:
@@ -700,8 +855,114 @@ private final class ParticleStreamCapsuleView: NSView {
 
     private func updateLeftAnchor() {
         leftDotLayer.removeAnimation(forKey: "dotBreath")
+        sealStampContainer.layer?.removeAnimation(forKey: "sealBreath")
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let dark = isDarkAppearance
+        let theme = FloatingPanel.activeTheme
+
+        if theme.usesTraditionalSeal {
+            leftDotLayer.isHidden = true
+            leftGlyphView.isHidden = true
+
+            if currentMode == .delivered {
+                sealStampContainer.isHidden = true
+                return
+            }
+
+            let sealText: String
+            let sealBg: NSColor
+            var sealBorder = NSColor.white.withAlphaComponent(0.22)
+            var sealBorderWidth: CGFloat = 0.6
+            var breatheRange: (from: CGFloat, duration: CFTimeInterval)? = nil
+
+            switch currentMode {
+            case .recording:
+                if metadata.isHandsFreeLocked {
+                    sealText = "锁"
+                    sealBg = dark
+                        ? NSColor(calibratedRed: 0.78, green: 0.22, blue: 0.18, alpha: 0.96)
+                        : NSColor(calibratedRed: 0.64, green: 0.14, blue: 0.11, alpha: 0.96)
+                    sealBorder = NSColor.white.withAlphaComponent(0.55)
+                    sealBorderWidth = 0.8
+                } else {
+                    sealText = "声"
+                    sealBg = dark
+                        ? NSColor(calibratedRed: 0.84, green: 0.28, blue: 0.23, alpha: 0.94)
+                        : NSColor(calibratedRed: 0.72, green: 0.20, blue: 0.15, alpha: 0.95)
+                    breatheRange = (from: 0.78, duration: 1.1)
+                }
+            case .finalizing:
+                sealText = "译"
+                if theme == .porcelainBlue {
+                    sealBg = dark
+                        ? NSColor(calibratedRed: 0.24, green: 0.52, blue: 0.78, alpha: 0.92)
+                        : NSColor(calibratedRed: 0.13, green: 0.33, blue: 0.56, alpha: 0.92)
+                } else {
+                    sealBg = dark
+                        ? NSColor(calibratedRed: 0.34, green: 0.36, blue: 0.39, alpha: 0.92)
+                        : NSColor(calibratedRed: 0.16, green: 0.17, blue: 0.19, alpha: 0.92)
+                }
+                breatheRange = (from: 0.68, duration: 0.85)
+            case .refining:
+                sealText = "润"
+                if theme == .porcelainBlue {
+                    sealBg = dark
+                        ? NSColor(calibratedRed: 0.30, green: 0.58, blue: 0.84, alpha: 0.92)
+                        : NSColor(calibratedRed: 0.08, green: 0.24, blue: 0.42, alpha: 0.94)
+                } else {
+                    sealBg = dark
+                        ? NSColor(calibratedRed: 0.42, green: 0.44, blue: 0.48, alpha: 0.92)
+                        : NSColor(calibratedRed: 0.09, green: 0.095, blue: 0.105, alpha: 0.94)
+                }
+            case .result:
+                sealText = "成"
+                if theme == .porcelainBlue {
+                    sealBg = dark
+                        ? NSColor(calibratedRed: 0.22, green: 0.58, blue: 0.68, alpha: 0.92)
+                        : NSColor(calibratedRed: 0.10, green: 0.42, blue: 0.44, alpha: 0.94)
+                } else {
+                    sealBg = dark
+                        ? NSColor(calibratedRed: 0.22, green: 0.58, blue: 0.48, alpha: 0.92)
+                        : NSColor(calibratedRed: 0.14, green: 0.40, blue: 0.34, alpha: 0.94)
+                }
+            case .notice:
+                sealText = "警"
+                sealBg = dark
+                    ? NSColor(calibratedRed: 0.88, green: 0.48, blue: 0.08, alpha: 0.95)
+                    : NSColor(calibratedRed: 0.74, green: 0.33, blue: 0.05, alpha: 0.95)
+                sealBorder = NSColor.white.withAlphaComponent(0.28)
+            case .delivered:
+                sealText = ""
+                sealBg = .clear
+            }
+
+            sealStampContainer.isHidden = false
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            sealStampContainer.layer?.backgroundColor = sealBg.cgColor
+            sealStampContainer.layer?.borderColor = sealBorder.cgColor
+            sealStampContainer.layer?.borderWidth = sealBorderWidth
+            CATransaction.commit()
+
+            sealStampLabel.textColor = NSColor(calibratedRed: 0.99, green: 0.98, blue: 0.96, alpha: 0.96)
+            sealStampLabel.stringValue = sealText
+            sealStampLabel.sizeToFit()
+            let labelH = sealStampLabel.frame.height
+            sealStampLabel.frame = NSRect(x: 0, y: (17.0 - labelH) / 2.0, width: 17.0, height: labelH)
+
+            if !reduceMotion, let breathe = breatheRange {
+                let pulse = CABasicAnimation(keyPath: "opacity")
+                pulse.fromValue = breathe.from
+                pulse.toValue = 1.0
+                pulse.duration = breathe.duration
+                pulse.autoreverses = true
+                pulse.repeatCount = .infinity
+                sealStampContainer.layer?.add(pulse, forKey: "sealBreath")
+            }
+            return
+        }
+
+        sealStampContainer.isHidden = true
 
         switch currentMode {
         case .recording:
@@ -777,42 +1038,113 @@ private final class ParticleStreamCapsuleView: NSView {
 
     private func updateBorderAppearance() {
         let dark = isDarkAppearance
+        let theme = FloatingPanel.activeTheme
         let boosted = currentAudioLevel > 0 ? min(1.0, pow(min(1.0, currentAudioLevel * 3.4), 0.54)) : 0
         let color: NSColor
-        if dark {
-            switch currentMode {
-            case .recording:
-                color = NSColor(calibratedRed: 0.76, green: 0.90, blue: 1.0, alpha: 0.14 + boosted * 0.14)
-            case .finalizing:
-                color = NSColor(calibratedRed: 0.74, green: 0.90, blue: 0.99, alpha: 0.24)
-            case .refining:
-                color = NSColor(calibratedRed: 0.65, green: 0.71, blue: 0.99, alpha: 0.24)
-            case .delivered:
-                color = NSColor(calibratedRed: 0.24, green: 0.84, blue: 0.62, alpha: 0.34)
-            case .notice:
-                color = NSColor(calibratedRed: 0.98, green: 0.75, blue: 0.14, alpha: 0.34)
-            case .result:
-                color = NSColor.white.withAlphaComponent(0.16)
+        var innerColor: NSColor? = nil
+        switch theme {
+        case .porcelainBlue:
+            if dark {
+                innerColor = NSColor(calibratedRed: 0.82, green: 0.91, blue: 0.98, alpha: 0.16)
+                switch currentMode {
+                case .recording:
+                    color = NSColor(calibratedRed: 0.55, green: 0.74, blue: 0.92, alpha: 0.32 + boosted * 0.16)
+                case .finalizing, .refining:
+                    color = NSColor(calibratedRed: 0.55, green: 0.74, blue: 0.92, alpha: 0.38)
+                case .delivered:
+                    color = NSColor(calibratedRed: 0.22, green: 0.58, blue: 0.68, alpha: 0.42)
+                case .notice:
+                    color = NSColor(calibratedRed: 0.88, green: 0.48, blue: 0.08, alpha: 0.46)
+                case .result:
+                    color = NSColor(calibratedRed: 0.55, green: 0.74, blue: 0.92, alpha: 0.30)
+                }
+            } else {
+                innerColor = NSColor(calibratedRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.65)
+                switch currentMode {
+                case .recording:
+                    color = NSColor(calibratedRed: 0.33, green: 0.50, blue: 0.65, alpha: 0.36 + boosted * 0.16)
+                case .finalizing, .refining:
+                    color = NSColor(calibratedRed: 0.17, green: 0.42, blue: 0.64, alpha: 0.42)
+                case .delivered:
+                    color = NSColor(calibratedRed: 0.10, green: 0.42, blue: 0.44, alpha: 0.44)
+                case .notice:
+                    color = NSColor(calibratedRed: 0.74, green: 0.33, blue: 0.05, alpha: 0.48)
+                case .result:
+                    color = NSColor(calibratedRed: 0.33, green: 0.50, blue: 0.65, alpha: 0.34)
+                }
             }
-        } else {
-            switch currentMode {
-            case .recording:
-                color = NSColor(calibratedRed: 0.06, green: 0.12, blue: 0.22, alpha: 0.10 + boosted * 0.12)
-            case .finalizing:
-                color = NSColor(calibratedRed: 0.01, green: 0.52, blue: 0.78, alpha: 0.22)
-            case .refining:
-                color = NSColor(calibratedRed: 0.31, green: 0.27, blue: 0.90, alpha: 0.22)
-            case .delivered:
-                color = NSColor(calibratedRed: 0.02, green: 0.59, blue: 0.41, alpha: 0.30)
-            case .notice:
-                color = NSColor(calibratedRed: 0.85, green: 0.47, blue: 0.02, alpha: 0.38)
-            case .result:
-                color = NSColor(calibratedRed: 0.06, green: 0.12, blue: 0.22, alpha: 0.12)
+        case .inkWash:
+            if dark {
+                innerColor = NSColor(calibratedRed: 0.78, green: 0.78, blue: 0.76, alpha: 0.10)
+                switch currentMode {
+                case .recording:
+                    color = NSColor(calibratedRed: 0.76, green: 0.76, blue: 0.74, alpha: 0.22 + boosted * 0.14)
+                case .finalizing, .refining:
+                    color = NSColor(calibratedRed: 0.76, green: 0.76, blue: 0.74, alpha: 0.28)
+                case .delivered:
+                    color = NSColor(calibratedRed: 0.22, green: 0.58, blue: 0.48, alpha: 0.34)
+                case .notice:
+                    color = NSColor(calibratedRed: 0.88, green: 0.48, blue: 0.08, alpha: 0.42)
+                case .result:
+                    color = NSColor(calibratedRed: 0.76, green: 0.76, blue: 0.74, alpha: 0.22)
+                }
+            } else {
+                innerColor = NSColor(calibratedRed: 0.22, green: 0.22, blue: 0.21, alpha: 0.10)
+                switch currentMode {
+                case .recording:
+                    color = NSColor(calibratedRed: 0.20, green: 0.21, blue: 0.22, alpha: 0.24 + boosted * 0.14)
+                case .finalizing, .refining:
+                    color = NSColor(calibratedRed: 0.18, green: 0.19, blue: 0.21, alpha: 0.30)
+                case .delivered:
+                    color = NSColor(calibratedRed: 0.14, green: 0.40, blue: 0.34, alpha: 0.34)
+                case .notice:
+                    color = NSColor(calibratedRed: 0.74, green: 0.33, blue: 0.05, alpha: 0.42)
+                case .result:
+                    color = NSColor(calibratedRed: 0.20, green: 0.21, blue: 0.22, alpha: 0.24)
+                }
+            }
+        case .acousticTech:
+            if dark {
+                switch currentMode {
+                case .recording:
+                    color = NSColor(calibratedRed: 0.76, green: 0.90, blue: 1.0, alpha: 0.14 + boosted * 0.14)
+                case .finalizing:
+                    color = NSColor(calibratedRed: 0.74, green: 0.90, blue: 0.99, alpha: 0.24)
+                case .refining:
+                    color = NSColor(calibratedRed: 0.65, green: 0.71, blue: 0.99, alpha: 0.24)
+                case .delivered:
+                    color = NSColor(calibratedRed: 0.24, green: 0.84, blue: 0.62, alpha: 0.34)
+                case .notice:
+                    color = NSColor(calibratedRed: 0.98, green: 0.75, blue: 0.14, alpha: 0.34)
+                case .result:
+                    color = NSColor.white.withAlphaComponent(0.16)
+                }
+            } else {
+                switch currentMode {
+                case .recording:
+                    color = NSColor(calibratedRed: 0.06, green: 0.12, blue: 0.22, alpha: 0.10 + boosted * 0.12)
+                case .finalizing:
+                    color = NSColor(calibratedRed: 0.01, green: 0.52, blue: 0.78, alpha: 0.22)
+                case .refining:
+                    color = NSColor(calibratedRed: 0.31, green: 0.27, blue: 0.90, alpha: 0.22)
+                case .delivered:
+                    color = NSColor(calibratedRed: 0.02, green: 0.59, blue: 0.41, alpha: 0.30)
+                case .notice:
+                    color = NSColor(calibratedRed: 0.85, green: 0.47, blue: 0.02, alpha: 0.38)
+                case .result:
+                    color = NSColor(calibratedRed: 0.06, green: 0.12, blue: 0.22, alpha: 0.12)
+                }
             }
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         borderLayer.strokeColor = color.cgColor
+        if let innerColor {
+            innerPorcelainRimLayer.isHidden = false
+            innerPorcelainRimLayer.strokeColor = innerColor.cgColor
+        } else {
+            innerPorcelainRimLayer.isHidden = true
+        }
         CATransaction.commit()
     }
 
@@ -836,6 +1168,16 @@ private final class ParticleStreamCapsuleView: NSView {
             transform: nil
         )
 
+        let innerDelta: CGFloat = (FloatingPanel.activeTheme == .inkWash) ? 2.6 : 1.8
+        let innerInset = bounds.insetBy(dx: innerDelta, dy: innerDelta)
+        innerPorcelainRimLayer.frame = bounds
+        innerPorcelainRimLayer.path = CGPath(
+            roundedRect: innerInset,
+            cornerWidth: FloatingPanel.cornerRadius - innerDelta,
+            cornerHeight: FloatingPanel.cornerRadius - innerDelta,
+            transform: nil
+        )
+
         let dotSize: CGFloat = (currentMode == .result || currentMode == .notice) ? 6.5 : 6.0
         leftDotLayer.cornerRadius = dotSize / 2
         leftDotLayer.frame = CGRect(x: 15 - dotSize / 2, y: midY - dotSize / 2, width: dotSize, height: dotSize)
@@ -854,11 +1196,18 @@ private final class ParticleStreamCapsuleView: NSView {
             glyphX = 10.5
         }
         leftGlyphView.frame = NSRect(x: glyphX, y: midY - glyphSize / 2, width: glyphSize, height: glyphSize)
+        sealStampContainer.frame = NSRect(x: 10.5, y: midY - 8.5, width: 17, height: 17)
+        let sealLabelH = sealStampLabel.frame.height
+        if sealLabelH > 0 {
+            sealStampLabel.frame = NSRect(x: 0, y: (17.0 - sealLabelH) / 2.0, width: 17.0, height: sealLabelH)
+        }
         rightWhisperLabel.frame = NSRect(x: max(20, w - 45), y: midY - 6.5, width: 34, height: 13)
+
+        let textLeading: CGFloat = FloatingPanel.activeTheme.usesTraditionalSeal ? 34 : 28
 
         switch currentMode {
         case .recording where hasRecordingPartialText:
-            textLabel.frame = NSRect(x: 28, y: h - 20, width: max(60, w - 44), height: 15)
+            textLabel.frame = NSRect(x: textLeading, y: h - 20, width: max(60, w - textLeading - 16), height: 15)
 
         case .delivered:
             let textW = ceil((textLabel.stringValue as NSString).size(withAttributes: [
@@ -873,10 +1222,10 @@ private final class ParticleStreamCapsuleView: NSView {
 
         case .result:
             refineButton.frame = NSRect(x: w - 10 - Self.refineButtonW, y: midY - 12, width: Self.refineButtonW, height: 24)
-            textLabel.frame = NSRect(x: 28, y: midY - 8.5, width: max(60, w - 28 - Self.refineButtonW - 18), height: 17)
+            textLabel.frame = NSRect(x: textLeading, y: midY - 8.5, width: max(60, w - textLeading - Self.refineButtonW - 18), height: 17)
 
         case .notice:
-            textLabel.frame = NSRect(x: 28, y: midY - 8, width: max(60, w - 42), height: 16)
+            textLabel.frame = NSRect(x: textLeading, y: midY - 8, width: max(60, w - textLeading - 14), height: 16)
 
         default:
             break
@@ -963,6 +1312,44 @@ private final class AcousticParticleStageView: NSView {
     private static let lightCursorInk = RGBColor(r: 0.22, g: 0.19, b: 0.64, a: 1.0) // #3730A3
     private static let lightEmerald = RGBColor(r: 0.02, g: 0.59, b: 0.41, a: 1.0)   // #059669
     private static let lightJade = RGBColor(r: 0.06, g: 0.73, b: 0.51, a: 1.0)      // #10B981
+
+    // Option A: Porcelain Cobalt & Ink Wash Palette (青花瓷韵)
+    private static let porcelainDeepCobalt = RGBColor(r: 0.09, g: 0.15, b: 0.33, a: 1.0) // #172554 浓苏麻离青
+    private static let porcelainCobalt = RGBColor(r: 0.12, g: 0.23, b: 0.54, a: 1.0)     // #1E3A8A 苏麻离青
+    private static let porcelainRoyal = RGBColor(r: 0.11, g: 0.31, b: 0.85, a: 1.0)      // #1D4ED8 霁蓝
+    private static let porcelainAzure = RGBColor(r: 0.23, g: 0.51, b: 0.96, a: 1.0)      // #3B82F6 淡青花
+    private static let porcelainMistBlue = RGBColor(r: 0.58, g: 0.77, b: 0.99, a: 1.0)   // #93C5FD 釉下天青
+    private static let porcelainMoonWhite = RGBColor(r: 0.93, g: 0.96, b: 1.00, a: 1.0)  // #EFF6FF 月白瓷光
+    private static let inkCharcoal = RGBColor(r: 0.20, g: 0.25, b: 0.33, a: 1.0)         // #334155 松烟墨
+    private static let inkMist = RGBColor(r: 0.39, g: 0.45, b: 0.55, a: 1.0)             // #64748B 淡墨青黛
+    private static let cinnabarSeal = RGBColor(r: 0.78, g: 0.24, b: 0.19, a: 1.0)        // #C83E31 朱砂印
+    private static let cinnabarLight = RGBColor(r: 0.96, g: 0.44, b: 0.38, a: 1.0)       // #F57061 暖朱砂
+    private static let celadonJade = RGBColor(r: 0.06, g: 0.46, b: 0.43, a: 1.0)         // #0F766E 秘色青瓷
+    private static let celadonMint = RGBColor(r: 0.20, g: 0.83, b: 0.60, a: 1.0)         // #34D399 玉青
+
+    // Song Dynasty Ru-Ware Celadon Palette (宋代天青瓷 · 天青等烟雨)
+    private static let tianqingDeep = RGBColor(r: 0.08, g: 0.29, b: 0.37, a: 1.0)        // #144A5E 沉靛青
+    private static let tianqingMid = RGBColor(r: 0.14, g: 0.42, b: 0.49, a: 1.0)         // #236B7E 烟雨青
+    private static let tianqingSoft = RGBColor(r: 0.29, g: 0.58, b: 0.61, a: 1.0)        // #4A939B 远山青碧
+    private static let tianqingMist = RGBColor(r: 0.48, g: 0.72, b: 0.72, a: 1.0)        // #7BB8B7 雨过天青
+    private static let tianqingMoon = RGBColor(r: 0.95, g: 0.98, b: 0.97, a: 1.0)        // #F2FAF8 月白瓷光
+    private static let tianqingInk = RGBColor(r: 0.17, g: 0.27, b: 0.31, a: 1.0)         // #2B464E 淡青墨
+    private static let songCeladonJade = RGBColor(r: 0.08, g: 0.42, b: 0.37, a: 1.0)     // #146C5E 秘色翠青
+
+    // Blue-Leaning Porcelain Blue Palette (天青青花 · 蓝>绿纯正天青)
+    private static let qinghuaDeep = RGBColor(r: 0.08, g: 0.24, b: 0.42, a: 1.0)         // #153E6C 浓釉青花
+    private static let qinghuaMain = RGBColor(r: 0.17, g: 0.42, b: 0.64, a: 1.0)         // #2B6CA3 景德镇青花蓝
+    private static let qinghuaSoft = RGBColor(r: 0.43, g: 0.61, b: 0.76, a: 1.0)         // #6E9BC2 烟雨灰蓝
+    private static let qinghuaMist = RGBColor(r: 0.68, g: 0.81, b: 0.91, a: 1.0)         // #AECFE8 雨过天青蓝
+    private static let qinghuaMoon = RGBColor(r: 0.95, g: 0.97, b: 0.995, a: 1.0)        // #F2F8FE 月白釉光
+
+    // Chinese Ink Wash Palette (淡墨水墨 · 五色墨与宣纸)
+    private static let inkJiao = RGBColor(r: 0.08, g: 0.085, b: 0.095, a: 1.0)           // #141618 焦墨
+    private static let inkNong = RGBColor(r: 0.18, g: 0.19, b: 0.21, a: 1.0)             // #2E3136 浓墨
+    private static let inkDan = RGBColor(r: 0.42, g: 0.44, b: 0.47, a: 1.0)              // #6B7078 淡墨
+    private static let inkQing = RGBColor(r: 0.66, g: 0.68, b: 0.71, a: 1.0)             // #A8ADB5 清墨
+    private static let inkPaperMoon = RGBColor(r: 0.92, g: 0.91, b: 0.89, a: 1.0)        // #EBE8E3 宣纸月白
+    private static let pineJade = RGBColor(r: 0.14, g: 0.40, b: 0.34, a: 1.0)            // #246657 松竹青
 
     private let particleCount = 75
     private let wordClusterCount = 5
@@ -1321,9 +1708,22 @@ private final class AcousticParticleStageView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext, bounds.width > 12 else { return }
+        let theme = FloatingPanel.activeTheme
+
+        switch theme {
+        case .porcelainBlue:
+            drawPorcelainBlueBackdrop(in: ctx)
+        case .inkWash:
+            drawInkWashBackdrop(in: ctx)
+        case .acousticTech:
+            break
+        }
+
         guard targetMode != .result && targetMode != .notice else { return }
 
-        drawTopGlassHighlight(in: ctx)
+        if theme == .acousticTech {
+            drawTopGlassHighlight(in: ctx)
+        }
 
         ctx.saveGState()
         ctx.setBlendMode(.normal)
@@ -1332,8 +1732,15 @@ private final class AcousticParticleStageView: NSView {
         let e12 = smoothstep(t12)
         let e23 = smoothstep(t23)
 
-        drawRecordingWaveGuide(in: ctx, e01: e01, e12: e12)
-        drawParticleStream(in: ctx, e01: e01, e12: e12, e23: e23)
+        switch theme {
+        case .porcelainBlue:
+            drawPorcelainBlueStage(in: ctx, e01: e01, e12: e12, e23: e23)
+        case .inkWash:
+            drawInkWashStage(in: ctx, e01: e01, e12: e12, e23: e23)
+        case .acousticTech:
+            drawRecordingWaveGuide(in: ctx, e01: e01, e12: e12)
+            drawParticleStream(in: ctx, e01: e01, e12: e12, e23: e23)
+        }
 
         if targetMode == .delivered && t23 > 0.22 {
             let emeraldPresence = smoothstep((t23 - 0.22) / 0.78)
@@ -1345,6 +1752,813 @@ private final class AcousticParticleStageView: NSView {
         }
 
         ctx.restoreGState()
+    }
+
+    private func drawPorcelainBlueBackdrop(in ctx: CGContext) {
+        let w = bounds.width
+        let h = bounds.height
+        let dark = isDarkAppearance
+
+        ctx.saveGState()
+        let capsulePath = CGPath(
+            roundedRect: bounds,
+            cornerWidth: FloatingPanel.cornerRadius,
+            cornerHeight: FloatingPanel.cornerRadius,
+            transform: nil
+        )
+        ctx.addPath(capsulePath)
+        ctx.clip()
+
+        // 1. Curved Blue-Leaning Sky-Celadon Porcelain Glaze (strictly Blue > Green, ZERO green cast)
+        let glazeColors: [CGColor]
+        let glazeLocations: [CGFloat]
+        if dark {
+            glazeColors = [
+                RGBColor(r: 0.09, g: 0.14, b: 0.21, a: 1.0).cgColor(alphaScale: 0.86),
+                RGBColor(r: 0.06, g: 0.11, b: 0.17, a: 1.0).cgColor(alphaScale: 0.88),
+                RGBColor(r: 0.04, g: 0.08, b: 0.13, a: 1.0).cgColor(alphaScale: 0.90)
+            ]
+            glazeLocations = [0.0, 0.48, 1.0]
+        } else {
+            glazeColors = [
+                RGBColor(r: 0.93, g: 0.955, b: 0.985, a: 1.0).cgColor(alphaScale: 0.86),
+                RGBColor(r: 0.85, g: 0.91, b: 0.955, a: 1.0).cgColor(alphaScale: 0.86),
+                RGBColor(r: 0.77, g: 0.855, b: 0.92, a: 1.0).cgColor(alphaScale: 0.88),
+                RGBColor(r: 0.83, g: 0.895, b: 0.945, a: 1.0).cgColor(alphaScale: 0.90)
+            ]
+            glazeLocations = [0.0, 0.36, 0.78, 1.0]
+        }
+        if let glazeGradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: glazeColors as CFArray,
+            locations: glazeLocations
+        ) {
+            ctx.drawLinearGradient(glazeGradient, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: 0), options: [])
+        }
+
+        // 2. Glossy Ceramic Specular Sheen Band (陶瓷曲面釉光)
+        let sheenRect = CGRect(x: 6.0, y: h * 0.56, width: max(12.0, w - 12.0), height: max(6.0, h - 2.0 - h * 0.56))
+        let sheenRadius = min(sheenRect.height * 0.5, FloatingPanel.cornerRadius - 3.0)
+        let sheenPath = CGPath(roundedRect: sheenRect, cornerWidth: sheenRadius, cornerHeight: sheenRadius, transform: nil)
+        if let sheenGrad = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [
+                RGBColor.pureWhite.cgColor(alphaScale: dark ? 0.13 : 0.54),
+                RGBColor.pureWhite.cgColor(alphaScale: 0.0)
+            ] as CFArray,
+            locations: [0.0, 1.0]
+        ) {
+            ctx.saveGState()
+            ctx.addPath(sheenPath)
+            ctx.clip()
+            ctx.drawLinearGradient(
+                sheenGrad,
+                start: CGPoint(x: 0, y: sheenRect.maxY),
+                end: CGPoint(x: 0, y: sheenRect.minY),
+                options: []
+            )
+            ctx.restoreGState()
+        }
+
+        // 3. Delicate Curved Ice-Crackle Hairlines (蝉翼开片 — Bezier curves along shoulders)
+        let cracklePath = CGMutablePath()
+        cracklePath.move(to: CGPoint(x: 9.0, y: h * 0.78))
+        cracklePath.addCurve(
+            to: CGPoint(x: 34.0, y: h * 0.68),
+            control1: CGPoint(x: 16.0, y: h * 0.62),
+            control2: CGPoint(x: 25.0, y: h * 0.60)
+        )
+        cracklePath.move(to: CGPoint(x: 19.0, y: h * 0.62))
+        cracklePath.addQuadCurve(
+            to: CGPoint(x: 26.0, y: h * 0.24),
+            control: CGPoint(x: 24.0, y: h * 0.44)
+        )
+
+        let rightAnchor = max(56.0, w - 42.0)
+        cracklePath.move(to: CGPoint(x: rightAnchor, y: h * 0.28))
+        cracklePath.addCurve(
+            to: CGPoint(x: w - 9.0, y: h * 0.36),
+            control1: CGPoint(x: w - 31.0, y: h * 0.46),
+            control2: CGPoint(x: w - 20.0, y: h * 0.49)
+        )
+        cracklePath.move(to: CGPoint(x: w - 26.0, y: h * 0.45))
+        cracklePath.addQuadCurve(
+            to: CGPoint(x: w - 18.0, y: h * 0.80),
+            control: CGPoint(x: w - 23.0, y: h * 0.64)
+        )
+
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: 0.5)
+        ctx.addPath(cracklePath)
+        ctx.setLineWidth(0.5)
+        ctx.setLineCap(.round)
+        ctx.setStrokeColor(RGBColor.pureWhite.cgColor(alphaScale: dark ? 0.07 : 0.36))
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        ctx.saveGState()
+        ctx.addPath(cracklePath)
+        ctx.setLineWidth(0.5)
+        ctx.setLineCap(.round)
+        let crackInk = dark
+            ? Self.qinghuaMist.cgColor(alphaScale: 0.14)
+            : RGBColor(r: 0.42, g: 0.56, b: 0.69, a: 1.0).cgColor(alphaScale: 0.16)
+        ctx.setStrokeColor(crackInk)
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        ctx.restoreGState()
+    }
+
+    private func drawInkWashBackdrop(in ctx: CGContext) {
+        let w = bounds.width
+        let h = bounds.height
+        let dark = isDarkAppearance
+
+        ctx.saveGState()
+        let capsulePath = CGPath(
+            roundedRect: bounds,
+            cornerWidth: FloatingPanel.cornerRadius,
+            cornerHeight: FloatingPanel.cornerRadius,
+            transform: nil
+        )
+        ctx.addPath(capsulePath)
+        ctx.clip()
+
+        let paperColors: [CGColor]
+        let paperLocations: [CGFloat]
+        if dark {
+            paperColors = [
+                RGBColor(r: 0.10, g: 0.105, b: 0.115, a: 1.0).cgColor(alphaScale: 0.86),
+                RGBColor(r: 0.07, g: 0.075, b: 0.085, a: 1.0).cgColor(alphaScale: 0.88),
+                RGBColor(r: 0.05, g: 0.055, b: 0.065, a: 1.0).cgColor(alphaScale: 0.90)
+            ]
+            paperLocations = [0.0, 0.5, 1.0]
+        } else {
+            paperColors = [
+                RGBColor(r: 0.97, g: 0.96, b: 0.94, a: 1.0).cgColor(alphaScale: 0.86),
+                RGBColor(r: 0.95, g: 0.94, b: 0.91, a: 1.0).cgColor(alphaScale: 0.86),
+                RGBColor(r: 0.92, g: 0.905, b: 0.875, a: 1.0).cgColor(alphaScale: 0.88)
+            ]
+            paperLocations = [0.0, 0.5, 1.0]
+        }
+        if let paperGrad = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: paperColors as CFArray,
+            locations: paperLocations
+        ) {
+            ctx.drawLinearGradient(paperGrad, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: 0), options: [])
+        }
+
+        // Soft paper fiber highlight at top edge
+        let sheenRect = CGRect(x: 8.0, y: h * 0.60, width: max(12.0, w - 16.0), height: max(5.0, h - 2.0 - h * 0.60))
+        let sheenRadius = min(sheenRect.height * 0.5, FloatingPanel.cornerRadius - 3.0)
+        let sheenPath = CGPath(roundedRect: sheenRect, cornerWidth: sheenRadius, cornerHeight: sheenRadius, transform: nil)
+        if let sheenGrad = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [
+                RGBColor.pureWhite.cgColor(alphaScale: dark ? 0.08 : 0.36),
+                RGBColor.pureWhite.cgColor(alphaScale: 0.0)
+            ] as CFArray,
+            locations: [0.0, 1.0]
+        ) {
+            ctx.saveGState()
+            ctx.addPath(sheenPath)
+            ctx.clip()
+            ctx.drawLinearGradient(
+                sheenGrad,
+                start: CGPoint(x: 0, y: sheenRect.maxY),
+                end: CGPoint(x: 0, y: sheenRect.minY),
+                options: []
+            )
+            ctx.restoreGState()
+        }
+
+        ctx.restoreGState()
+    }
+
+    private func drawPorcelainBlueStage(in ctx: CGContext, e01: CGFloat, e12: CGFloat, e23: CGFloat) {
+        let w = bounds.width
+        let midY = bounds.midY
+        let centerY: CGFloat = (hasLivePartialText && targetMode == .recording) ? 13.5 : midY
+        let startX: CGFloat = 33.0
+        let endX: CGFloat = max(startX + 40.0, w - 14.0)
+        let stageW = endX - startX
+        let dark = isDarkAppearance
+
+        let lockSurge: CGFloat = lockBurstElapsed >= 0
+            ? sin(.pi * min(1.0, lockBurstElapsed / lockBurstDuration)) * 0.45
+            : 0
+        let lowEnergy = min(1.0, (displayLow * 0.7 + displayMid * 0.3) + lockSurge)
+        let midEnergy = min(1.0, displayMid + lockSurge * 0.85)
+        let collapse = 1.0 - max(e01, e12)
+        let fadeDelivered = 1.0 - smoothstep(e23)
+        guard fadeDelivered > 0.01 else { return }
+
+        let waveFade = (1.0 - smoothstep(min(1.0, e12 * 1.35))) * fadeDelivered
+        let step: CGFloat = 2.5
+
+        func envelope(_ x: CGFloat) -> CGFloat {
+            smoothstep((x - startX) / 22.0) * smoothstep((endX - x) / 22.0)
+        }
+
+        func skyWaveY(_ x: CGFloat) -> CGFloat {
+            sin(x * 0.026 - waveScroll * 0.50 + 1.5) * 0.65
+                + sin(x * 0.048 - waveScroll * 0.68) * 0.35
+        }
+
+        func cobaltWaveY(_ x: CGFloat) -> CGFloat {
+            sin(x * 0.034 - waveScroll * 0.86) * 0.68
+                + sin(x * 0.064 - waveScroll * 1.18 + 0.8) * 0.32
+        }
+
+        let scanX = startX - 10.0 + scanPhase * (stageW + 20.0)
+        let lockSweepX = startX - 8.0 + smoothstep(t12) * (stageW + 16.0)
+
+        if waveFade > 0.02 {
+            // 1. Airy translucent sky-blue distant wave
+            let mAmp = (2.2 + midEnergy * 9.5) * collapse
+            let mBottomOffset = (2.2 + midEnergy * 3.8) * collapse
+            var mTopPts: [CGPoint] = []
+            var mBotPts: [CGPoint] = []
+            mTopPts.reserveCapacity(Int(stageW / step) + 2)
+            mBotPts.reserveCapacity(Int(stageW / step) + 2)
+
+            var mx = startX
+            while mx <= endX {
+                let env = envelope(mx)
+                mTopPts.append(CGPoint(x: mx, y: centerY + skyWaveY(mx) * mAmp * env))
+                mBotPts.append(CGPoint(x: mx, y: centerY - mBottomOffset * env))
+                if mx == endX { break }
+                mx = min(endX, mx + step)
+            }
+
+            if mTopPts.count > 1 {
+                let mPath = CGMutablePath()
+                mPath.move(to: mTopPts[0])
+                for p in mTopPts.dropFirst() { mPath.addLine(to: p) }
+                for p in mBotPts.reversed() { mPath.addLine(to: p) }
+                mPath.closeSubpath()
+
+                let washTopAlpha = (0.13 + midEnergy * 0.10) * waveFade
+                let washColor = dark ? Self.qinghuaMist : Self.qinghuaSoft
+                if let washGrad = CGGradient(
+                    colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                    colors: [
+                        washColor.cgColor(alphaScale: washTopAlpha),
+                        washColor.cgColor(alphaScale: 0.0)
+                    ] as CFArray,
+                    locations: [0.0, 1.0]
+                ) {
+                    ctx.saveGState()
+                    ctx.addPath(mPath)
+                    ctx.clip()
+                    ctx.drawLinearGradient(
+                        washGrad,
+                        start: CGPoint(x: startX, y: centerY + mAmp + 2.0),
+                        end: CGPoint(x: startX, y: centerY - mBottomOffset - 2.0),
+                        options: []
+                    )
+                    ctx.restoreGState()
+                }
+            }
+
+            // 2. Irregular organic diagonal misty rain threads (江南微雨)
+            let rainColor = dark ? Self.qinghuaMoon : Self.qinghuaMain
+            let rainCount = 9
+            let usableSpan = max(20.0, stageW - 14.0)
+            let rainH = bounds.height - 10.0
+            ctx.saveGState()
+            ctx.setLineWidth(0.50)
+            ctx.setLineCap(.round)
+            for rIdx in 0..<rainCount {
+                let q1 = (CGFloat(rIdx) * 0.61803398875 + 0.13).truncatingRemainder(dividingBy: 1.0)
+                let rx = startX + 7.0 + q1 * usableSpan
+                let edgeEnv = envelope(rx)
+                guard edgeEnv > 0.08 else { continue }
+
+                let q2 = (CGFloat(rIdx) * 0.38196601125 + 0.27).truncatingRemainder(dividingBy: 1.0)
+                let fallSpeed = 0.22 + q2 * 0.22 // 0.22 .. 0.44
+                let rainLen = 4.5 + q1 * 4.5    // 4.5 .. 9.0pt
+                let uY = (q2 + totalTime * fallSpeed).truncatingRemainder(dividingBy: 1.0)
+                let ryTop = bounds.height - 5.0 - uY * rainH
+                let ryMid = ryTop - rainLen * 0.5
+                let fadeY = smoothstep(ryMid / 10.0) * smoothstep((bounds.height - ryMid) / 10.0)
+                let rainAlpha = (0.10 + lowEnergy * 0.16) * edgeEnv * fadeY * waveFade
+                guard rainAlpha > 0.01 else { continue }
+
+                ctx.setStrokeColor(rainColor.cgColor(alphaScale: rainAlpha))
+                ctx.beginPath()
+                ctx.move(to: CGPoint(x: rx, y: ryTop))
+                ctx.addLine(to: CGPoint(x: rx - rainLen * 0.32, y: ryTop - rainLen))
+                ctx.strokePath()
+            }
+            ctx.restoreGState()
+
+            // 3. Companion delicate cobalt hairline (0.55pt)
+            let compPath = CGMutablePath()
+            var kx = startX
+            var compStarted = false
+            while kx <= endX {
+                let env = envelope(kx)
+                let cY = sin(kx * 0.052 - waveScroll * 1.16 + 1.1) * 0.64
+                    + sin(kx * 0.088 - waveScroll * 1.48) * 0.36
+                let cAmp = (1.5 + midEnergy * 9.0) * collapse * env
+                let pt = CGPoint(x: kx, y: centerY + cY * cAmp)
+                if !compStarted {
+                    compPath.move(to: pt)
+                    compStarted = true
+                } else {
+                    compPath.addLine(to: pt)
+                }
+                if kx == endX { break }
+                kx = min(endX, kx + step)
+            }
+
+            let compAlpha = (0.18 + midEnergy * 0.18) * waveFade
+            let compColor = dark ? Self.qinghuaMist : Self.qinghuaSoft
+            if let compGrad = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: [
+                    compColor.cgColor(alphaScale: 0.0),
+                    compColor.cgColor(alphaScale: compAlpha),
+                    compColor.cgColor(alphaScale: compAlpha),
+                    compColor.cgColor(alphaScale: 0.0)
+                ] as CFArray,
+                locations: [0.0, 0.15, 0.85, 1.0]
+            ) {
+                ctx.saveGState()
+                ctx.addPath(compPath)
+                ctx.setLineWidth(0.55)
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.replacePathWithStrokedPath()
+                ctx.clip()
+                ctx.drawLinearGradient(compGrad, start: CGPoint(x: startX, y: centerY), end: CGPoint(x: endX, y: centerY), options: [])
+                ctx.restoreGState()
+            }
+
+            // 4. Primary fine underglaze porcelain cloud-water outline (0.85pt -> 1.75pt)
+            let lowAmp = (2.4 + (13.6 - 2.4) * pow(lowEnergy, 0.78)) * collapse
+            var ridgeSamples: [(pt: CGPoint, waveY: CGFloat, env: CGFloat)] = []
+            ridgeSamples.reserveCapacity(Int(stageW / step) + 2)
+            var cx = startX
+            while cx <= endX {
+                let env = envelope(cx)
+                let wy = cobaltWaveY(cx)
+                ridgeSamples.append((pt: CGPoint(x: cx, y: centerY + wy * lowAmp * env), waveY: wy, env: env))
+                if cx == endX { break }
+                cx = min(endX, cx + step)
+            }
+
+            if ridgeSamples.count > 1 {
+                ctx.saveGState()
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                for i in 0..<(ridgeSamples.count - 1) {
+                    let s0 = ridgeSamples[i]
+                    let s1 = ridgeSamples[i + 1]
+                    let midWaveY = (s0.waveY + s1.waveY) * 0.5
+                    let midEnv = (s0.env + s1.env) * 0.5
+                    let press = smoothstep((abs(midWaveY) - 0.16) / 0.74) * (0.26 + lowEnergy * 0.74)
+                    let width = (0.85 + press * 0.90 * collapse) * max(0.30, midEnv)
+                    let lineColor = dark
+                        ? RGBColor.lerp(Self.qinghuaMist, Self.qinghuaMoon, press)
+                        : RGBColor.lerp(Self.qinghuaMain, Self.qinghuaDeep, press)
+                    let lineAlpha = ((dark ? 0.34 : 0.38) + press * 0.44) * midEnv * waveFade
+                    guard lineAlpha > 0.01 else { continue }
+
+                    ctx.setLineWidth(width)
+                    ctx.setStrokeColor(lineColor.cgColor(alphaScale: lineAlpha))
+                    ctx.beginPath()
+                    ctx.move(to: s0.pt)
+                    ctx.addLine(to: s1.pt)
+                    ctx.strokePath()
+                }
+                ctx.restoreGState()
+            }
+
+            // 5. 22 Leaping Glazed Porcelain Beads / Raindrops (青花釉珠 / 月白雨珠)
+            let beadCount = min(22, particles.count)
+            for i in 0..<beadCount {
+                let p = particles[i]
+                let px = startX + p.uX * stageW
+                let env = envelope(px)
+                guard env > 0.08 else { continue }
+
+                let wy = cobaltWaveY(px)
+                let bounceSign: CGFloat = wy >= 0 ? 1.0 : -1.0
+                let bounce = pow(abs(wy), 1.3) * (1.2 + lowEnergy * 4.2) * bounceSign * (1.0 - e01 * 0.65)
+                let py = centerY + (wy * lowAmp + bounce) * env + (p.scatterY * 0.24) * env
+
+                let crest = smoothstep((abs(wy) - 0.22) / 0.68)
+                let r = (1.15 + p.colorMix * 0.95) * (0.90 + lowEnergy * 0.24 + crest * 0.16)
+                let beadColor: RGBColor
+                if i % 3 == 0 {
+                    beadColor = dark ? Self.qinghuaMoon : Self.qinghuaDeep
+                } else if i % 3 == 1 {
+                    beadColor = dark ? Self.qinghuaMist : Self.qinghuaMain
+                } else {
+                    beadColor = dark ? Self.qinghuaSoft : Self.qinghuaMist
+                }
+                let beadAlpha = ((dark ? 0.36 : 0.42) + crest * 0.38 + lowEnergy * 0.20) * env * waveFade
+                ctx.setFillColor(beadColor.cgColor(alphaScale: min(0.95, beadAlpha)))
+                ctx.fillEllipse(in: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2))
+
+                // Signature ceramic bead specular glint dot at upper-left
+                let glintR = r * 0.36
+                if glintR > 0.30 {
+                    let gx = px - r * 0.28
+                    let gy = py + r * 0.28
+                    ctx.setFillColor(RGBColor.pureWhite.cgColor(alphaScale: min(0.92, beadAlpha * 0.78)))
+                    ctx.fillEllipse(in: CGRect(x: gx - glintR, y: gy - glintR, width: glintR * 2, height: glintR * 2))
+                }
+            }
+        }
+
+        // Act 2 & Act 3: Porcelain cobalt jade ruler & calligraphy strokes + vermilion proofreading brush
+        drawTraditionalProcessingStage(
+            in: ctx,
+            startX: startX,
+            endX: endX,
+            stageW: stageW,
+            e01: e01,
+            t12: t12,
+            e23: e23,
+            fadeDelivered: fadeDelivered,
+            scanX: scanX,
+            lockSweepX: lockSweepX,
+            baseStrokeColor: dark ? Self.qinghuaMist : Self.qinghuaMain,
+            deepStrokeColor: dark ? Self.qinghuaMoon : Self.qinghuaDeep,
+            glowInnerColor: dark ? Self.qinghuaMist : Self.qinghuaSoft,
+            glowMidColor: dark ? Self.qinghuaSoft : Self.qinghuaMain
+        )
+    }
+
+    private func drawInkWashStage(in ctx: CGContext, e01: CGFloat, e12: CGFloat, e23: CGFloat) {
+        let w = bounds.width
+        let midY = bounds.midY
+        let centerY: CGFloat = (hasLivePartialText && targetMode == .recording) ? 13.5 : midY
+        let startX: CGFloat = 33.0
+        let endX: CGFloat = max(startX + 40.0, w - 14.0)
+        let stageW = endX - startX
+        let dark = isDarkAppearance
+
+        let lockSurge: CGFloat = lockBurstElapsed >= 0
+            ? sin(.pi * min(1.0, lockBurstElapsed / lockBurstDuration)) * 0.45
+            : 0
+        let lowEnergy = min(1.0, (displayLow * 0.7 + displayMid * 0.3) + lockSurge)
+        let midEnergy = min(1.0, displayMid + lockSurge * 0.85)
+        let collapse = 1.0 - max(e01, e12)
+        let fadeDelivered = 1.0 - smoothstep(e23)
+        guard fadeDelivered > 0.01 else { return }
+
+        let waveFade = (1.0 - smoothstep(min(1.0, e12 * 1.35))) * fadeDelivered
+        let step: CGFloat = 2.5
+
+        func envelope(_ x: CGFloat) -> CGFloat {
+            smoothstep((x - startX) / 22.0) * smoothstep((endX - x) / 22.0)
+        }
+
+        func mountainWaveY(_ x: CGFloat) -> CGFloat {
+            sin(x * 0.027 - waveScroll * 0.52 + 1.8) * 0.65
+                + sin(x * 0.051 - waveScroll * 0.74) * 0.35
+        }
+
+        func brushWaveY(_ x: CGFloat) -> CGFloat {
+            sin(x * 0.036 - waveScroll * 0.88) * 0.68
+                + sin(x * 0.070 - waveScroll * 1.24 + 0.9) * 0.32
+        }
+
+        let scanX = startX - 10.0 + scanPhase * (stageW + 20.0)
+        let lockSweepX = startX - 8.0 + smoothstep(t12) * (stageW + 16.0)
+
+        if waveFade > 0.02 {
+            // 1. Broad billowing light-ink wash (淡墨云水泼墨)
+            let mAmp = (2.8 + midEnergy * 11.2) * collapse
+            let mBottomOffset = (2.6 + midEnergy * 4.5) * collapse
+            var mTopPts: [CGPoint] = []
+            var mBotPts: [CGPoint] = []
+            mTopPts.reserveCapacity(Int(stageW / step) + 2)
+            mBotPts.reserveCapacity(Int(stageW / step) + 2)
+
+            var mx = startX
+            while mx <= endX {
+                let env = envelope(mx)
+                mTopPts.append(CGPoint(x: mx, y: centerY + mountainWaveY(mx) * mAmp * env))
+                mBotPts.append(CGPoint(x: mx, y: centerY - mBottomOffset * env))
+                if mx == endX { break }
+                mx = min(endX, mx + step)
+            }
+
+            if mTopPts.count > 1 {
+                let mPath = CGMutablePath()
+                mPath.move(to: mTopPts[0])
+                for p in mTopPts.dropFirst() { mPath.addLine(to: p) }
+                for p in mBotPts.reversed() { mPath.addLine(to: p) }
+                mPath.closeSubpath()
+
+                let washAlpha = ((dark ? 0.14 : 0.15) + midEnergy * 0.12) * waveFade
+                let washInk = dark ? Self.inkQing : Self.inkDan
+                if let inkGrad = CGGradient(
+                    colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                    colors: [
+                        washInk.cgColor(alphaScale: washAlpha),
+                        washInk.cgColor(alphaScale: 0.0)
+                    ] as CFArray,
+                    locations: [0.0, 1.0]
+                ) {
+                    ctx.saveGState()
+                    ctx.addPath(mPath)
+                    ctx.clip()
+                    ctx.drawLinearGradient(
+                        inkGrad,
+                        start: CGPoint(x: startX, y: centerY + mAmp + 2.0),
+                        end: CGPoint(x: startX, y: centerY - mBottomOffset - 2.0),
+                        options: []
+                    )
+                    ctx.restoreGState()
+                }
+            }
+
+            // 2. Dry-brush 飞白 echo thread (0.60pt)
+            let feibaiPath = CGMutablePath()
+            var fx = startX
+            var fbStarted = false
+            while fx <= endX {
+                let env = envelope(fx)
+                let fY = sin(fx * 0.056 - waveScroll * 1.24 + 1.2) * 0.62
+                    + sin(fx * 0.095 - waveScroll * 1.62) * 0.38
+                let fAmp = (1.6 + midEnergy * 9.8) * collapse * env
+                let pt = CGPoint(x: fx, y: centerY + fY * fAmp)
+                if !fbStarted {
+                    feibaiPath.move(to: pt)
+                    fbStarted = true
+                } else {
+                    feibaiPath.addLine(to: pt)
+                }
+                if fx == endX { break }
+                fx = min(endX, fx + step)
+            }
+
+            let fbAlpha = (0.14 + midEnergy * 0.18) * waveFade
+            let fbInk = dark ? Self.inkQing : Self.inkNong
+            if let fbGrad = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: [
+                    fbInk.cgColor(alphaScale: 0.0),
+                    fbInk.cgColor(alphaScale: fbAlpha),
+                    fbInk.cgColor(alphaScale: fbAlpha),
+                    fbInk.cgColor(alphaScale: 0.0)
+                ] as CFArray,
+                locations: [0.0, 0.15, 0.85, 1.0]
+            ) {
+                ctx.saveGState()
+                ctx.addPath(feibaiPath)
+                ctx.setLineWidth(0.60)
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.replacePathWithStrokedPath()
+                ctx.clip()
+                ctx.drawLinearGradient(fbGrad, start: CGPoint(x: startX, y: centerY), end: CGPoint(x: endX, y: centerY), options: [])
+                ctx.restoreGState()
+            }
+
+            // 3. Dramatic wet-ink calligraphic 提按 main ribbon (0.65pt -> 3.9pt)
+            let lowAmp = (2.6 + (15.0 - 2.6) * pow(lowEnergy, 0.78)) * collapse
+            var ridgeSamples: [(pt: CGPoint, waveY: CGFloat, env: CGFloat)] = []
+            ridgeSamples.reserveCapacity(Int(stageW / step) + 2)
+            var cx = startX
+            while cx <= endX {
+                let env = envelope(cx)
+                let wy = brushWaveY(cx)
+                ridgeSamples.append((pt: CGPoint(x: cx, y: centerY + wy * lowAmp * env), waveY: wy, env: env))
+                if cx == endX { break }
+                cx = min(endX, cx + step)
+            }
+
+            if ridgeSamples.count > 1 {
+                ctx.saveGState()
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                for i in 0..<(ridgeSamples.count - 1) {
+                    let s0 = ridgeSamples[i]
+                    let s1 = ridgeSamples[i + 1]
+                    let midWaveY = (s0.waveY + s1.waveY) * 0.5
+                    let midEnv = (s0.env + s1.env) * 0.5
+                    let press = smoothstep((abs(midWaveY) - 0.10) / 0.80) * (0.28 + lowEnergy * 0.72)
+                    let width = (0.65 + press * 3.25 * collapse) * max(0.25, midEnv)
+                    let inkColor = dark
+                        ? RGBColor.lerp(Self.inkQing, Self.inkPaperMoon, press)
+                        : RGBColor.lerp(Self.inkDan, Self.inkJiao, press)
+                    let inkAlpha = ((dark ? 0.34 : 0.36) + press * 0.56) * midEnv * waveFade
+                    guard inkAlpha > 0.01 else { continue }
+
+                    ctx.setLineWidth(width)
+                    ctx.setStrokeColor(inkColor.cgColor(alphaScale: inkAlpha))
+                    ctx.beginPath()
+                    ctx.move(to: s0.pt)
+                    ctx.addLine(to: s1.pt)
+                    ctx.strokePath()
+                }
+                ctx.restoreGState()
+            }
+
+            // 4. 26 Matte Organic Jumping Ink Splatters (焦墨/浓墨/淡墨 飞白墨点 — zero glossy specular!)
+            let splatterCount = min(26, particles.count)
+            for i in 0..<splatterCount {
+                let p = particles[i]
+                let px = startX + p.uX * stageW
+                let env = envelope(px)
+                guard env > 0.08 else { continue }
+
+                let wy = brushWaveY(px)
+                let scatterSpread = (0.42 + lowEnergy * 0.65) * (1.0 - e01 * 0.45)
+                let py = centerY + wy * lowAmp * env + p.scatterY * scatterSpread * env
+
+                let crest = smoothstep((abs(wy) - 0.20) / 0.70)
+                let r = (0.75 + p.colorMix * 1.45) * (0.85 + lowEnergy * 0.32 + crest * 0.24)
+                let inkDropColor: RGBColor
+                if i % 3 == 0 {
+                    inkDropColor = dark ? Self.inkPaperMoon : Self.inkJiao
+                } else if i % 3 == 1 {
+                    inkDropColor = dark ? Self.inkQing : Self.inkNong
+                } else {
+                    inkDropColor = dark ? Self.inkDan : Self.inkDan
+                }
+                let dropAlpha = ((dark ? 0.26 : 0.28) + crest * 0.44 + lowEnergy * 0.22) * env * waveFade
+                ctx.setFillColor(inkDropColor.cgColor(alphaScale: min(0.94, dropAlpha)))
+                ctx.fillEllipse(in: CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2))
+            }
+        }
+
+        // Act 2 & Act 3: Matte ink brush-ruler sweep & bold calligraphy strokes + vermilion proofreading brush
+        drawTraditionalProcessingStage(
+            in: ctx,
+            startX: startX,
+            endX: endX,
+            stageW: stageW,
+            e01: e01,
+            t12: t12,
+            e23: e23,
+            fadeDelivered: fadeDelivered,
+            scanX: scanX,
+            lockSweepX: lockSweepX,
+            baseStrokeColor: dark ? Self.inkQing : Self.inkNong,
+            deepStrokeColor: dark ? Self.inkPaperMoon : Self.inkJiao,
+            glowInnerColor: dark ? Self.inkQing : Self.inkDan,
+            glowMidColor: dark ? Self.inkDan : Self.inkNong
+        )
+    }
+
+    private func drawTraditionalProcessingStage(
+        in ctx: CGContext,
+        startX: CGFloat,
+        endX: CGFloat,
+        stageW: CGFloat,
+        e01: CGFloat,
+        t12: CGFloat,
+        e23: CGFloat,
+        fadeDelivered: CGFloat,
+        scanX: CGFloat,
+        lockSweepX: CGFloat,
+        baseStrokeColor: RGBColor,
+        deepStrokeColor: RGBColor,
+        glowInnerColor: RGBColor,
+        glowMidColor: RGBColor
+    ) {
+        let midY = bounds.midY
+        let dark = isDarkAppearance
+
+        // Act 2 (.finalizing): 1.4x18pt vertical brush-ruler bar sweeping across water axis
+        if e01 > 0.15 && t12 < 0.12 {
+            let scanPresence = smoothstep((e01 - 0.15) / 0.45) * (1.0 - smoothstep(t12 / 0.12))
+            if scanX >= startX - 2 && scanX <= endX + 2 {
+                drawRadialGlow(
+                    in: ctx,
+                    center: CGPoint(x: scanX, y: midY),
+                    radius: 10,
+                    innerColor: glowInnerColor.cgColor(alphaScale: (dark ? 0.30 : 0.22) * scanPresence),
+                    midColor: glowMidColor.cgColor(alphaScale: (dark ? 0.12 : 0.08) * scanPresence)
+                )
+                let barRect = CGRect(x: scanX - 0.7, y: midY - 9.0, width: 1.4, height: 18.0)
+                let barPath = CGPath(roundedRect: barRect, cornerWidth: 0.7, cornerHeight: 0.7, transform: nil)
+                ctx.saveGState()
+                ctx.addPath(barPath)
+                ctx.setFillColor(deepStrokeColor.cgColor(alphaScale: 0.88 * scanPresence))
+                ctx.fillPath()
+                ctx.restoreGState()
+            }
+        }
+
+        // Act 3 (.refining): 5 calligraphic tapered word-strokes revealed left-to-right + 朱笔点校
+        if t12 > 0.01 && fadeDelivered > 0.02 {
+            let wordTotalSpan = stageW * 0.84
+            let wordStartX = startX + (stageW - wordTotalSpan) * 0.42
+            let wordGapW = (wordTotalSpan * 0.12) / CGFloat(wordClusterCount - 1)
+            let refineCursorX = wordStartX + (-0.06 + refineCursorPhase * 1.14) * wordTotalSpan
+
+            var clusterX = wordStartX
+            for cIdx in 0..<wordClusterCount {
+                let segW = wordTotalSpan * wordRatios[cIdx]
+                let segCenterX = clusterX + segW * 0.5
+                let segNorm = min(1.0, max(0.0, (segCenterX - startX) / max(1.0, stageW)))
+                let localReveal: CGFloat = t12 >= 0.999 ? 1.0 : smoothstep(t12 * 1.42 - segNorm * 0.42)
+
+                if localReveal > 0.02 {
+                    let sStep: CGFloat = 2.0
+                    var prevPt: CGPoint?
+                    let strokeStepCount = max(2, Int(ceil(segW / sStep)))
+                    ctx.saveGState()
+                    ctx.setLineCap(.round)
+                    ctx.setLineJoin(.round)
+
+                    for k in 0...strokeStepCount {
+                        let u = CGFloat(k) / CGFloat(strokeStepCount)
+                        let px = clusterX + u * segW
+                        let sway = sin(u * .pi * 1.2 + CGFloat(cIdx) * 1.1) * 0.55
+                        let py = midY + sway + e23 * (7.0 + CGFloat(cIdx % 3) * 2.5)
+                        let pt = CGPoint(x: px, y: py)
+
+                        if let p0 = prevPt {
+                            let profile = u < 0.25 ? (0.72 + (u / 0.25) * 0.28) : (1.0 - ((u - 0.25) / 0.75) * 0.58)
+                            let strokeW = (1.1 + 1.5 * profile) * localReveal
+
+                            let nearCursor = (t12 > 0.55 && e23 < 0.45)
+                                ? max(0, 1.0 - abs(px - refineCursorX) / 18.0) * smoothstep((t12 - 0.55) / 0.35)
+                                : 0
+                            let nearLock = (t12 > 0.02 && t12 < 0.94)
+                                ? max(0, 1.0 - abs(px - lockSweepX) / 16.0)
+                                : 0
+
+                            var strokeColor = RGBColor.lerp(baseStrokeColor, deepStrokeColor, 0.35 + profile * 0.55)
+                            if nearLock > 0.04 {
+                                strokeColor = RGBColor.lerp(strokeColor, dark ? deepStrokeColor : glowInnerColor, nearLock * 0.65)
+                            }
+                            if nearCursor > 0.04 {
+                                strokeColor = RGBColor.lerp(strokeColor, dark ? Self.cinnabarLight : Self.cinnabarSeal, nearCursor * 0.85)
+                            }
+
+                            let alpha = (0.58 + profile * 0.32 + max(nearCursor, nearLock) * 0.14) * localReveal * fadeDelivered
+                            ctx.setLineWidth(strokeW)
+                            ctx.setStrokeColor(strokeColor.cgColor(alphaScale: min(0.96, alpha)))
+                            ctx.beginPath()
+                            ctx.move(to: p0)
+                            ctx.addLine(to: pt)
+                            ctx.strokePath()
+                        }
+                        prevPt = pt
+                    }
+                    ctx.restoreGState()
+                }
+                clusterX += segW + wordGapW
+            }
+
+            // Left-to-right lock-sweep bar
+            if t12 > 0.02 && t12 < 0.94 && e23 < 0.35 {
+                let lockPresence = smoothstep((t12 - 0.02) / 0.14)
+                    * (1.0 - smoothstep((t12 - 0.80) / 0.14))
+                    * (1.0 - smoothstep(e23 / 0.35))
+                if lockPresence > 0.01 && lockSweepX >= startX - 2 && lockSweepX <= endX + 2 {
+                    drawRadialGlow(
+                        in: ctx,
+                        center: CGPoint(x: lockSweepX, y: midY),
+                        radius: 9,
+                        innerColor: glowInnerColor.cgColor(alphaScale: (dark ? 0.34 : 0.22) * lockPresence),
+                        midColor: glowMidColor.cgColor(alphaScale: (dark ? 0.14 : 0.08) * lockPresence)
+                    )
+                    let lockRect = CGRect(x: lockSweepX - 0.65, y: midY - 9.0, width: 1.3, height: 18.0)
+                    let lockPath = CGPath(roundedRect: lockRect, cornerWidth: 0.65, cornerHeight: 0.65, transform: nil)
+                    ctx.saveGState()
+                    ctx.addPath(lockPath)
+                    ctx.setFillColor(deepStrokeColor.cgColor(alphaScale: 0.90 * lockPresence))
+                    ctx.fillPath()
+                    ctx.restoreGState()
+                }
+            }
+
+            // 1.6x16pt Vermilion Proofreading Brush (朱笔点校)
+            if t12 > 0.55 && e23 < 0.45 {
+                let caretPresence = smoothstep((t12 - 0.55) / 0.35) * (1.0 - smoothstep(e23 / 0.45))
+                if refineCursorX >= wordStartX - 6 && refineCursorX <= wordStartX + wordTotalSpan + 6 {
+                    let nibColor = dark ? Self.cinnabarLight : Self.cinnabarSeal
+                    drawRadialGlow(
+                        in: ctx,
+                        center: CGPoint(x: refineCursorX, y: midY),
+                        radius: 10,
+                        innerColor: nibColor.cgColor(alphaScale: (dark ? 0.34 : 0.24) * caretPresence),
+                        midColor: nibColor.cgColor(alphaScale: (dark ? 0.12 : 0.08) * caretPresence)
+                    )
+                    let caretRect = CGRect(x: refineCursorX - 0.8, y: midY - 8.0, width: 1.6, height: 16.0)
+                    let caretPath = CGPath(roundedRect: caretRect, cornerWidth: 0.8, cornerHeight: 0.8, transform: nil)
+                    ctx.saveGState()
+                    ctx.addPath(caretPath)
+                    ctx.setFillColor(nibColor.cgColor(alphaScale: 0.94 * caretPresence))
+                    ctx.fillPath()
+                    ctx.restoreGState()
+                }
+            }
+        }
     }
 
     private func drawTopGlassHighlight(in ctx: CGContext) {
@@ -1812,10 +3026,16 @@ private final class AcousticParticleStageView: NSView {
         let radius = min(rect.height / 2, FloatingPanel.cornerRadius)
 
         let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let ringColor: RGBColor
+        if FloatingPanel.activeTheme.usesTraditionalSeal {
+            ringColor = isDarkAppearance ? Self.cinnabarLight : Self.cinnabarSeal
+        } else {
+            ringColor = isDarkAppearance ? Self.iceBlue : Self.lightSapphire
+        }
         ctx.saveGState()
         ctx.addPath(path)
         ctx.setLineWidth(1.8 - eased * 1.0)
-        ctx.setStrokeColor((isDarkAppearance ? Self.iceBlue : Self.lightSapphire).cgColor(alphaScale: alpha))
+        ctx.setStrokeColor(ringColor.cgColor(alphaScale: alpha))
         ctx.strokePath()
         ctx.restoreGState()
     }
@@ -1828,8 +3048,19 @@ private final class AcousticParticleStageView: NSView {
         let w = bounds.width
         let midY = bounds.midY
         let dark = isDarkAppearance
-        let emeraldColor = dark ? Self.crispEmerald : Self.lightEmerald
-        let mintHighlight = dark ? Self.mintWhite : Self.lightJade
+        let emeraldColor: RGBColor
+        let mintHighlight: RGBColor
+        switch FloatingPanel.activeTheme {
+        case .porcelainBlue:
+            emeraldColor = dark ? Self.celadonMint : Self.qinghuaMain
+            mintHighlight = dark ? Self.softMint : Self.qinghuaMist
+        case .inkWash:
+            emeraldColor = dark ? Self.celadonMint : Self.pineJade
+            mintHighlight = dark ? Self.softMint : Self.celadonMint
+        case .acousticTech:
+            emeraldColor = dark ? Self.crispEmerald : Self.lightEmerald
+            mintHighlight = dark ? Self.mintWhite : Self.lightJade
+        }
 
         // Whisper-subtle emerald touch behind centered checkmark
         drawRadialGlow(
