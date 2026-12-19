@@ -96,6 +96,43 @@ enum CorrectionSuggestionEngine {
         extractCandidates(before: before, after: after, expandShortChanges: true)
     }
 
+    static func isValidLearnedPair(source: String, replacement: String) -> Bool {
+        let normalizedSource = normalize(source)
+        let normalizedReplacement = normalize(replacement)
+        guard isEligible(normalizedSource),
+              isEligible(normalizedReplacement),
+              normalizedSource != normalizedReplacement,
+              !isMalformedFragment(normalizedSource),
+              !isMalformedFragment(normalizedReplacement) else {
+            return false
+        }
+        return true
+    }
+
+    /// Rejects partial mixed-script fragments produced by mid-typing edits
+    /// (for example "这个s" or "这个fa"), while keeping valid acronyms/words like
+    /// "这个AI", "这个PR", "这个App", "配森", "Python", and "E-Ink".
+    static func isMalformedFragment(_ value: String) -> Bool {
+        let hasCJK = value.unicodeScalars.contains { isCJKScalar($0) }
+        guard hasCJK else { return false }
+        var currentASCII = ""
+        func flushRun() -> Bool {
+            guard !currentASCII.isEmpty else { return false }
+            let isShort = currentASCII.count <= 2
+            let isAllUpper = currentASCII.unicodeScalars.allSatisfy { (0x41...0x5A).contains($0.value) }
+            currentASCII.removeAll(keepingCapacity: true)
+            return isShort && !isAllUpper
+        }
+        for scalar in value.unicodeScalars {
+            if isASCIIAlphaScalar(scalar) {
+                currentASCII.unicodeScalars.append(scalar)
+            } else if flushRun() {
+                return true
+            }
+        }
+        return flushRun()
+    }
+
     private static func extractCandidates(
         before: String,
         after: String,
@@ -115,11 +152,46 @@ enum CorrectionSuggestionEngine {
             let blockStart = index
             var source = ""
             var replacement = ""
-            while index < segments.count, segments[index].kind != .unchanged {
+            while index < segments.count {
                 let segment = segments[index]
-                if segment.kind == .removed { source += segment.text }
-                if segment.kind == .added { replacement += segment.text }
-                index += 1
+                if segment.kind == .removed {
+                    source += segment.text
+                    index += 1
+                } else if segment.kind == .added {
+                    replacement += segment.text
+                    index += 1
+                } else if isIntraWordLatin(segment.text),
+                          index + 1 < segments.count,
+                          segments[index + 1].kind != .unchanged {
+                    // Merge split diff blocks inside one Latin/hyphenated token
+                    // (for example "stor" -> "factory" or "e-link" -> "E-Ink").
+                    source += segment.text
+                    replacement += segment.text
+                    index += 1
+                } else {
+                    break
+                }
+            }
+
+            // Expand outward to full Latin word boundaries when either side touches ASCII letters.
+            let precedingUnchanged = blockStart > 0 && segments[blockStart - 1].kind == .unchanged
+                ? segments[blockStart - 1].text
+                : ""
+            let followingUnchanged = index < segments.count && segments[index].kind == .unchanged
+                ? segments[index].text
+                : ""
+
+            if containsASCIILetter(source) || containsASCIILetter(replacement) {
+                let latinPrefix = trailingLatinWordContext(from: precedingUnchanged)
+                if !latinPrefix.isEmpty {
+                    source = latinPrefix + source
+                    replacement = latinPrefix + replacement
+                }
+                let latinSuffix = leadingLatinWordContext(from: followingUnchanged)
+                if !latinSuffix.isEmpty {
+                    source += latinSuffix
+                    replacement += latinSuffix
+                }
             }
 
             var normalizedSource = normalize(source)
@@ -131,12 +203,6 @@ enum CorrectionSuggestionEngine {
                (normalizedSource.count < 2 || normalizedReplacement.count < 2),
                isEligible(normalizedSource, minimumLength: 1),
                isEligible(normalizedReplacement, minimumLength: 1) {
-                let precedingUnchanged = blockStart > 0 && segments[blockStart - 1].kind == .unchanged
-                    ? segments[blockStart - 1].text
-                    : ""
-                let followingUnchanged = index < segments.count && segments[index].kind == .unchanged
-                    ? segments[index].text
-                    : ""
                 let prefixContext = trailingContext(from: precedingUnchanged, maxLength: 2)
                 if !prefixContext.isEmpty {
                     normalizedSource = prefixContext + normalizedSource
@@ -152,7 +218,9 @@ enum CorrectionSuggestionEngine {
 
             guard isEligible(normalizedSource),
                   isEligible(normalizedReplacement),
-                  normalizedSource != normalizedReplacement else {
+                  normalizedSource != normalizedReplacement,
+                  !isMalformedFragment(normalizedSource),
+                  !isMalformedFragment(normalizedReplacement) else {
                 continue
             }
             candidates.append((normalizedSource, normalizedReplacement))
@@ -166,6 +234,64 @@ enum CorrectionSuggestionEngine {
             }
         }
         return results
+    }
+
+    private static func isIntraWordLatin(_ text: String) -> Bool {
+        guard !text.isEmpty else { return false }
+        return text.unicodeScalars.allSatisfy { scalar in
+            guard scalar.isASCII else { return false }
+            let v = scalar.value
+            return (0x30...0x39).contains(v) ||
+                   (0x41...0x5A).contains(v) ||
+                   (0x61...0x7A).contains(v) ||
+                   v == 0x5F || v == 0x2D || v == 0x2E // _ - .
+        }
+    }
+
+    private static func isLatinWordChar(_ character: Character) -> Bool {
+        let scalars = character.unicodeScalars
+        guard scalars.count == 1, let scalar = scalars.first, scalar.isASCII else { return false }
+        let v = scalar.value
+        return (0x30...0x39).contains(v) ||
+               (0x41...0x5A).contains(v) ||
+               (0x61...0x7A).contains(v) ||
+               v == 0x5F || v == 0x2D || v == 0x2E // _ - .
+    }
+
+    private static func trailingLatinWordContext(from text: String) -> String {
+        var collected: [Character] = []
+        for character in text.reversed() {
+            guard isLatinWordChar(character) else { break }
+            collected.append(character)
+        }
+        let reversed = collected.reversed()
+        return String(reversed.drop { $0 == "." || $0 == "-" })
+    }
+
+    private static func leadingLatinWordContext(from text: String) -> String {
+        var collected: [Character] = []
+        for character in text {
+            guard isLatinWordChar(character) else { break }
+            collected.append(character)
+        }
+        while let last = collected.last, last == "." || last == "-" {
+            collected.removeLast()
+        }
+        return String(collected)
+    }
+
+    private static func containsASCIILetter(_ text: String) -> Bool {
+        text.unicodeScalars.contains { isASCIIAlphaScalar($0) }
+    }
+
+    private static func isASCIIAlphaScalar(_ scalar: UnicodeScalar) -> Bool {
+        let v = scalar.value
+        return (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v)
+    }
+
+    private static func isCJKScalar(_ scalar: UnicodeScalar) -> Bool {
+        let v = scalar.value
+        return (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v)
     }
 
     private static func trailingContext(from text: String, maxLength: Int) -> String {
@@ -242,13 +368,18 @@ final class CorrectionLearningStore {
     /// Pending suggestions exposed as soft context hints for the local LLM refiner so
     /// even a single manual fix helps subsequent dictations immediately.
     var softCorrectionHints: [(source: String, replacement: String)] {
-        suggestions.prefix(15).map { ($0.source, $0.replacement) }
+        suggestions
+            .filter { CorrectionSuggestionEngine.isValidLearnedPair(source: $0.source, replacement: $0.replacement) }
+            .prefix(15)
+            .map { ($0.source, $0.replacement) }
     }
 
     func load() {
         if let data = defaults.data(forKey: Self.suggestionsKey),
            let decoded = try? JSONDecoder().decode([CorrectionSuggestion].self, from: data) {
-            suggestions = decoded
+            suggestions = decoded.filter {
+                CorrectionSuggestionEngine.isValidLearnedPair(source: $0.source, replacement: $0.replacement)
+            }
         } else {
             suggestions = []
         }
@@ -497,10 +628,10 @@ final class PostInjectionEditObserver {
             return
         }
 
-        let sampleDelaysSeconds: [UInt64] = [3, 3, 4] // checks at 3s, 6s, 10s
+        let sampleDelaysSeconds: [UInt64] = [3, 3, 3, 3] // checks at 3s, 6s, 9s, 12s
         observeTask = Task { @MainActor [weak self] in
             var lastChangedSpan: String?
-            for (index, delaySeconds) in sampleDelaysSeconds.enumerated() {
+            for delaySeconds in sampleDelaysSeconds {
                 do {
                     try await Task.sleep(nanoseconds: delaySeconds * 1_000_000_000)
                 } catch {
@@ -521,7 +652,7 @@ final class PostInjectionEditObserver {
                 }
 
                 if span != injectedText {
-                    if span == lastChangedSpan || index == sampleDelaysSeconds.count - 1 {
+                    if span == lastChangedSpan {
                         onEdited(span)
                         self?.observeTask = nil
                         return

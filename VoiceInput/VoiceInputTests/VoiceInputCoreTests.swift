@@ -1308,4 +1308,182 @@ final class VoiceInputCoreTests: XCTestCase {
             panel.setMode(.notice)
         }
     }
+
+    func testReplacementEngineRespectsASCIIWordBoundariesAndCaseInsensitivity() {
+        let entries = [
+            ReplacementEntry(original: "ig", replacement: "RAG"),
+            ReplacementEntry(original: "配森", replacement: "Python")
+        ]
+
+        XCTAssertEqual(
+            ReplacementEngine.apply(entries: entries, to: "config 和 design 在 Antigravity 里不影响"),
+            "config 和 design 在 Antigravity 里不影响"
+        )
+        XCTAssertEqual(
+            ReplacementEngine.apply(entries: entries, to: "用 ig 和 IG 搭建配森服务"),
+            "用 RAG 和 RAG 搭建Python服务"
+        )
+    }
+
+    func testVocabularyPolicyParsesDeduplicatesAndMergesRecognitionHints() throws {
+        let parsed = VocabularyPolicy.parse(from: "Harness, kaggle、Kaggle；E-Ink\nRAG,  claude code ")
+        XCTAssertEqual(parsed, ["Harness", "kaggle", "E-Ink", "RAG", "claude code"])
+
+        let dictEntries = [
+            ReplacementEntry(original: "配森", replacement: "Python"),
+            ReplacementEntry(original: "哈尼斯", replacement: "harness")
+        ]
+        let merged = RecognitionHintPolicy.mergedHints(
+            vocabulary: parsed,
+            dictionaryEntries: dictEntries,
+            contextTerms: ["MCP", "e-ink", "Cloud Run"]
+        )
+        XCTAssertEqual(merged, ["Harness", "kaggle", "E-Ink", "RAG", "claude code", "Python", "MCP", "Cloud Run"])
+
+        let suiteName = "VoiceInputTests.Vocab.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let dictionary = ReplacementDictionary(defaults: defaults)
+        dictionary.replaceCustomVocabulary(with: ["Harness", "E-Ink"])
+        dictionary.add(original: "ig", replacement: "RAG")
+        XCTAssertEqual(dictionary.recognitionHints, ["Harness", "E-Ink", "RAG"])
+    }
+
+    func testCorrectionSuggestionEngineExpandsLatinWordBoundariesAndRejectsMalformedFragments() {
+        let expanded = CorrectionSuggestionEngine.contextualCandidates(
+            before: "打开 Apple Style",
+            after: "打开 Apple Store"
+        )
+        XCTAssertEqual(expanded.count, 1)
+        XCTAssertEqual(expanded.first?.source, "Style")
+        XCTAssertEqual(expanded.first?.replacement, "Store")
+
+        let merged = CorrectionSuggestionEngine.contextualCandidates(
+            before: "这台 e-link 设备",
+            after: "这台 E-Ink 设备"
+        )
+        XCTAssertEqual(merged.count, 1)
+        XCTAssertEqual(merged.first?.source, "e-link")
+        XCTAssertEqual(merged.first?.replacement, "E-Ink")
+
+        XCTAssertTrue(CorrectionSuggestionEngine.isMalformedFragment("这个s"))
+        XCTAssertTrue(CorrectionSuggestionEngine.isMalformedFragment("这个fa"))
+        XCTAssertFalse(CorrectionSuggestionEngine.isMalformedFragment("这个AI"))
+        XCTAssertFalse(CorrectionSuggestionEngine.isMalformedFragment("这个PR"))
+        XCTAssertFalse(CorrectionSuggestionEngine.isMalformedFragment("这个App"))
+        XCTAssertFalse(CorrectionSuggestionEngine.isMalformedFragment("E-Ink"))
+        XCTAssertFalse(CorrectionSuggestionEngine.isValidLearnedPair(source: "这个s", replacement: "这个fa"))
+    }
+
+    func testConversationContextBuilderExtractsCursorTermsAndExcludesHostAppFromWindowTitle() {
+        let terms = ConversationContextBuilder.extractTopicTerms(
+            from: ["看一下 E-Ink 设备"],
+            windowTitle: "project-notes — Herdr",
+            cursorText: "正在调试 Kaggle Notebook",
+            excludedAppName: "Herdr"
+        )
+        XCTAssertTrue(terms.contains("Kaggle Notebook"))
+        XCTAssertTrue(terms.contains("E-Ink"))
+        XCTAssertFalse(terms.contains("Herdr"))
+
+        // If the user explicitly mentions the app name in utterances/cursor, keep it.
+        let withMention = ConversationContextBuilder.extractTopicTerms(
+            from: ["我的 Herdr 配置好了"],
+            windowTitle: "settings — Herdr",
+            excludedAppName: "Herdr"
+        )
+        XCTAssertTrue(withMention.contains("Herdr"))
+    }
+
+    func testLLMRefinerFiltersIrrelevantLearnedHintsAndSupportsAutoLanguageWithVocabulary() {
+        let learned = [
+            (source: "WrongFoo", replacement: "RightBar"),
+            (source: "这个s", replacement: "这个fa"),
+            (source: "哈尼斯", replacement: "Harness")
+        ]
+        let unrelated = LLMRefiner.relevantLearnedHints(learned, for: "老陈，赶紧把地平线六搞起")
+        XCTAssertTrue(unrelated.isEmpty)
+
+        let relevant = LLMRefiner.relevantLearnedHints(learned, for: "看一下哈尼斯的设计")
+        XCTAssertEqual(relevant.count, 1)
+        XCTAssertEqual(relevant.first?.replacement, "Harness")
+
+        let prompts = LLMRefiner.buildPrompts(
+            text: "看一下哈尼斯的设计",
+            language: "auto",
+            learnedHints: learned,
+            vocabularyTerms: ["Harness", "Kaggle"],
+            writingProfile: .defaultProfile
+        )
+        XCTAssertTrue(prompts.systemPrompt.contains("严禁把英文词翻译成中文"))
+        XCTAssertTrue(prompts.systemPrompt.contains("Harness, Kaggle"))
+        XCTAssertTrue(prompts.systemPrompt.contains("哈尼斯"))
+        XCTAssertFalse(prompts.systemPrompt.contains("WrongFoo"))
+        XCTAssertFalse(prompts.systemPrompt.contains("RightBar"))
+        XCTAssertFalse(prompts.systemPrompt.contains("这个fa"))
+        XCTAssertEqual(prompts.userPrompt, "看一下哈尼斯的设计")
+    }
+
+    func testLLMRefinerSafetyAllowsHyphenatedEnglishAndShortTransliterationFixes() {
+        XCTAssertTrue(
+            LLMRefiner.isSafeRefinement(
+                original: "这台e-link设备",
+                refined: "这台E-Ink设备",
+                cleanupLevel: .natural,
+                allowedContextTerms: ["E-Ink"]
+            )
+        )
+        XCTAssertTrue(
+            LLMRefiner.isSafeRefinement(
+                original: "哈尼斯设计",
+                refined: "Harness设计",
+                cleanupLevel: .natural,
+                allowedContextTerms: []
+            )
+        )
+        // Still protect URLs, versions, and numbers.
+        XCTAssertFalse(
+            LLMRefiner.isSafeRefinement(
+                original: "访问 https://example.com 版本 v2.1 金额 123-45",
+                refined: "访问其他网站",
+                cleanupLevel: .natural,
+                allowedContextTerms: []
+            )
+        )
+    }
+
+    func testScriptNormalizationConvertsTraditionalOnlyForSimplifiedChinese() {
+        let traditional = "比如說像Harness的設計，以及MCP的記憶系統。"
+        XCTAssertEqual(
+            ScriptNormalizationPolicy.normalizeIfNeeded(traditional, speechLanguage: "zh-CN"),
+            "比如说像Harness的设计，以及MCP的记忆系统。"
+        )
+        XCTAssertEqual(
+            ScriptNormalizationPolicy.normalizeIfNeeded(traditional, speechLanguage: "zh-TW"),
+            traditional
+        )
+        XCTAssertEqual(
+            ScriptNormalizationPolicy.normalizeIfNeeded(
+                traditional,
+                speechLanguage: "auto",
+                preferredLanguages: ["zh-Hans-CN"]
+            ),
+            "比如说像Harness的设计，以及MCP的记忆系统。"
+        )
+        XCTAssertEqual(
+            ScriptNormalizationPolicy.normalizeIfNeeded(
+                traditional,
+                speechLanguage: "auto",
+                preferredLanguages: ["zh-Hant-TW"]
+            ),
+            traditional
+        )
+        XCTAssertEqual(
+            ScriptNormalizationPolicy.normalizeIfNeeded(
+                traditional,
+                speechLanguage: "en-US"
+            ),
+            traditional
+        )
+    }
 }

@@ -98,6 +98,47 @@ struct RefinementContext: Equatable {
     }
 }
 
+enum ScriptNormalizationPolicy {
+    static func shouldConvertToSimplified(
+        speechLanguage: String,
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) -> Bool {
+        let normalized = speechLanguage
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+        if normalized == "zh-cn" || normalized == "zh-hans" || normalized.hasPrefix("zh-hans-") {
+            return true
+        }
+        if normalized == "zh-tw" || normalized == "zh-hk" || normalized == "zh-hant" || normalized.hasPrefix("zh-hant-") {
+            return false
+        }
+        if normalized == "auto" {
+            let preferred = preferredLanguages.first?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .replacingOccurrences(of: "_", with: "-") ?? ""
+            if preferred.hasPrefix("zh-hant") || preferred.hasPrefix("zh-tw") || preferred.hasPrefix("zh-hk") {
+                return false
+            }
+            return preferred.hasPrefix("zh-hans") || preferred.hasPrefix("zh-cn")
+        }
+        return false
+    }
+
+    static func normalizeIfNeeded(
+        _ text: String,
+        speechLanguage: String,
+        preferredLanguages: [String] = Locale.preferredLanguages
+    ) -> String {
+        guard !text.isEmpty,
+              shouldConvertToSimplified(speechLanguage: speechLanguage, preferredLanguages: preferredLanguages) else {
+            return text
+        }
+        return text.applyingTransform(StringTransform("Traditional-Simplified"), reverse: false) ?? text
+    }
+}
+
 // MARK: - LLM Refiner
 
 final class LLMRefiner {
@@ -130,20 +171,95 @@ final class LLMRefiner {
     static let maxCursorAfterLength = 80
     static let maxWindowTitleLength = 100
 
+    static func relevantLearnedHints(
+        _ hints: [(source: String, replacement: String)],
+        for text: String
+    ) -> [(source: String, replacement: String)] {
+        guard !hints.isEmpty, !text.isEmpty else { return [] }
+        let lowercasedText = text.lowercased()
+        let textASCIITokens = asciiWordTokens(in: lowercasedText)
+        let textCJKScalars = Set(text.unicodeScalars.filter { isCJKScalar($0) })
+
+        return hints.filter { hint in
+            let source = hint.source.trimmingCharacters(in: .whitespacesAndNewlines)
+            let replacement = hint.replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard CorrectionSuggestionEngine.isValidLearnedPair(source: source, replacement: replacement) else {
+                return false
+            }
+            let isPureASCII = source.unicodeScalars.allSatisfy(\.isASCII)
+            if isPureASCII {
+                let sourceLower = source.lowercased()
+                if lowercasedText.contains(sourceLower) {
+                    return true
+                }
+                let maxDistance = max(1, min(2, sourceLower.count / 2))
+                let sourceChars = Array(sourceLower)
+                return textASCIITokens.contains { token in
+                    abs(token.count - sourceLower.count) <= maxDistance &&
+                    levenshteinDistance(Array(token), sourceChars) <= maxDistance
+                }
+            } else {
+                if text.contains(source) {
+                    return true
+                }
+                let sourceCJKScalars = Set(source.unicodeScalars.filter { isCJKScalar($0) })
+                guard !sourceCJKScalars.isEmpty else { return false }
+                let overlap = sourceCJKScalars.intersection(textCJKScalars).count
+                let requiredOverlap = sourceCJKScalars.count >= 4 ? 2 : 1
+                return overlap >= requiredOverlap
+            }
+        }
+    }
+
+    private static func asciiWordTokens(in lowercasedText: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: #"[a-z][a-z0-9._-]*"#) else { return [] }
+        let range = NSRange(lowercasedText.startIndex..., in: lowercasedText)
+        return regex.matches(in: lowercasedText, range: range).compactMap { match in
+            guard let swiftRange = Range(match.range, in: lowercasedText) else { return nil }
+            return String(lowercasedText[swiftRange])
+        }
+    }
+
+    private static func isCJKScalar(_ scalar: UnicodeScalar) -> Bool {
+        let v = scalar.value
+        return (0x4E00...0x9FFF).contains(v) || (0x3400...0x4DBF).contains(v)
+    }
+
     static func buildPrompts(
         text: String,
         language: String,
         dictionaryEntries: [ReplacementEntry] = [],
         learnedHints: [(source: String, replacement: String)] = [],
+        vocabularyTerms: [String] = [],
         context: RefinementContext = RefinementContext(),
         writingProfile: WritingProfile = .defaultProfile
     ) -> (systemPrompt: String, userPrompt: String) {
-        let isChinese = language.lowercased().hasPrefix("zh")
+        let normalizedLanguage = language.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let textContainsCJK = text.unicodeScalars.contains { isCJKScalar($0) }
+        let isChinese = normalizedLanguage.hasPrefix("zh") || (normalizedLanguage == "auto" && textContainsCJK)
         let validEntries = dictionaryEntries.filter { !$0.original.isEmpty && !$0.replacement.isEmpty }
-        let validLearned = learnedHints.filter { !$0.source.isEmpty && !$0.replacement.isEmpty }
+        let relevantLearned = relevantLearnedHints(
+            learnedHints.filter { !$0.source.isEmpty && !$0.replacement.isEmpty },
+            for: text
+        )
+        let knownVocabulary = RecognitionHintPolicy.mergedHints(
+            vocabulary: vocabularyTerms,
+            dictionaryEntries: validEntries,
+            maximumCount: 60
+        )
 
         let systemPrompt: String
         if isChinese {
+            var vocabSection = ""
+            if !knownVocabulary.isEmpty {
+                vocabSection = """
+
+
+                用户常用专有名词/英文词表（发音相近且语境匹配时优先采用）：
+                \(knownVocabulary.joined(separator: ", "))
+                """
+            }
+
             var dictionarySection = ""
             if !validEntries.isEmpty {
                 let mappings = validEntries.map { "  「\($0.original)」→「\($0.replacement)」" }.joined(separator: "\n")
@@ -156,8 +272,8 @@ final class LLMRefiner {
             }
 
             var learnedSection = ""
-            if !validLearned.isEmpty {
-                let examples = validLearned.map { "  「\($0.source)」→「\($0.replacement)」" }.joined(separator: "\n")
+            if !relevantLearned.isEmpty {
+                let examples = relevantLearned.map { "  「\($0.source)」→「\($0.replacement)」" }.joined(separator: "\n")
                 learnedSection = """
 
 
@@ -171,7 +287,7 @@ final class LLMRefiner {
             case .verbatim, .light:
                 processingRule = "仅修复明显的语音识别错误，不改写润色、不增删内容，原文已准确时原样返回。"
             case .natural:
-                processingRule = "修复明显的语音识别错误，并保持口语自然通顺（可去独立口头禅、补必要标点），但必须保留原意、事实、顺序、数字与承诺，不扩写、不改写立场。"
+                processingRule = "修复明显的语音识别错误，并保持口语自然通顺（可去独立口头禅、补必要标点），但必须保留原意、事实、顺序、数字与承诺，不扩写、不改写立场、不杜撰作品全称或专有名词。"
             case .polished:
                 processingRule = "将口语整理为简洁可直接发送的版本，可去口头禅、补标点并做轻微语法顺句，但必须保留所有事实、请求、约束、数字、专有名词与承诺，不编造未说内容。"
             }
@@ -183,16 +299,28 @@ final class LLMRefiner {
 
             规则：
             1. \(processingRule)
-            2. 结合【近期上下文】与【光标前后文】主动纠正语音误识别：
-               - 中文同音/近音错字（如：绑定这个剑→绑定这个键、调试/调式）；
-               - 与上下文话题或动词搭配明显冲突的专有名词/英文词误识别（如：近期在聊“部署到 Cloud Run”，但识别出“部署到 Chrome”或“部署到 Cloud One”→结合上下文纠正为“部署到 Cloud Run”）；
-               - 中英混杂或被误听成相近英文词的专有名词（如：把“Docker Compose”误听成“Docker Compass”）。
-               注意：只有当转写词与当前动词/语境明显矛盾、且上下文中有明确对应话题词时才替换；如果原词在当前句意中完全合理通顺（例如“开发者后台”、“打开Chrome”），绝不替换。
-            3. 保持原始中英混排和专有名词大小写。严禁把英文词翻译成中文，也严禁把中文翻译成英文。
+            2. 中英混说与语音纠错（必须同时满足「发音相近」且「语境合理」才修正）：
+               - 中文同音/近音错字（如：绑定这个剑→绑定这个键、负节点→父节点、墨水瓶→墨水屏、文时→文石、调试/调式）；
+               - 被 ASR 强行音译成违和中文的英文词/缩写：当句子里出现语义生硬、明显是英文音译的中文词，且在当前领域或上下文中存在发音高度相近的常见英文词/术语时，还原为英文原词（如：哈尼斯的设计→Harness的设计、需求和爱好的设计→需求和App的设计、爱尔兰的计算逻辑→IRR的计算逻辑、用配森写→用Python写）；这属于还原误识别，不是翻译正常中文；
+               - 被 ASR 误听成相近英文词的术语（如：在Cursor里用Cloud Code→Claude Code、e-link墨水屏→E-Ink墨水屏、在Cargo上有得分→Kaggle上有得分、Docker Compass→Docker Compose、Apple Style→Apple Store、web知识库→当上下文在聊RAG时改为RAG知识库）。
+               严禁无语音相似性的盲目替换：
+               - 绝对不要因为【当前应用】叫某名字，就把句子里发音完全无关的词替换成应用名（例如在 Herdr 里说“VPN的软件”或“Cargo”，绝不能替换成“Herdr”）；
+               - 如果原词在当前语境下已经完全自然通顺（如“我的爱好是写代码”、“打开Chrome”、“地平线六”、“开发者后台”），绝不修改，更不要脑补成其他游戏名或产品名。
+            3. 保持原始中英混排和专有名词大小写。严禁把英文词翻译成中文，也不要把原本正常的中文词翻译成英文（仅允许把上述第 2 条中「被 ASR 误听成中文谐音的英文术语」还原为英文）。
             4. 【近期上下文】和【光标前后文】仅用于辅助消歧，严禁把上下文内容复制、拼接或重复到输出里；只输出【当前语音转写】修正后的最终文本。
-            5. 只返回最终纯文本，不要输出任何标签、解释、引号或 Markdown 代码块。\(dictionarySection)\(learnedSection)
+            5. 只返回最终纯文本，不要输出任何标签、解释、引号或 Markdown 代码块。\(vocabSection)\(dictionarySection)\(learnedSection)
             """
         } else {
+            var vocabSection = ""
+            if !knownVocabulary.isEmpty {
+                vocabSection = """
+
+
+                User known terminology & English terms (prefer when phonetically close and context matches):
+                \(knownVocabulary.joined(separator: ", "))
+                """
+            }
+
             var dictionarySection = ""
             if !validEntries.isEmpty {
                 let mappings = validEntries.map { "  \"\($0.original)\" -> \"\($0.replacement)\"" }.joined(separator: "\n")
@@ -205,8 +333,8 @@ final class LLMRefiner {
             }
 
             var learnedSection = ""
-            if !validLearned.isEmpty {
-                let examples = validLearned.map { "  \"\($0.source)\" -> \"\($0.replacement)\"" }.joined(separator: "\n")
+            if !relevantLearned.isEmpty {
+                let examples = relevantLearned.map { "  \"\($0.source)\" -> \"\($0.replacement)\"" }.joined(separator: "\n")
                 learnedSection = """
 
 
@@ -234,10 +362,13 @@ final class LLMRefiner {
 
             Rules:
             1. \(processingRule)
-            2. Use the [Context] section (recent utterances, topic terms, active window, cursor surroundings) to fix clear phonetic or out-of-context ASR misrecognitions of names, products, and technical terms when the recognized word conflicts with the ongoing topic or verb, while leaving already coherent words untouched.
-            3. Preserve the original language mix and the case of code-like words. NEVER translate English terms into Chinese or Chinese into English.
+            2. Fix clear ASR misrecognitions ONLY when BOTH phonetically similar AND coherent with the context:
+               - Restore English/technical terms misheard as similar English words (e.g. "Cloud Code" -> "Claude Code", "e-link" -> "E-Ink", "Cargo" -> "Kaggle", "Docker Compass" -> "Docker Compose", "Apple Style" -> "Apple Store").
+               - Restore English terms phonetically transliterated into awkward Chinese/other scripts.
+               - NEVER replace a word with the active application's name unless it is actually phonetically similar and intended. Leave already coherent words untouched.
+            3. Preserve the original language mix and the case of code-like words. NEVER translate English terms into Chinese or normal Chinese words into English.
             4. Use [Context] ONLY as background reference to disambiguate misheard terms. NEVER copy, repeat, or merge text from [Context] into your output; output ONLY the corrected version of [Transcript].
-            5. Return ONLY the resulting plain text, no labels, explanations, Markdown fences, or quotes.\(dictionarySection)\(learnedSection)
+            5. Return ONLY the resulting plain text, no labels, explanations, Markdown fences, or quotes.\(vocabSection)\(dictionarySection)\(learnedSection)
             """
         }
 
@@ -316,16 +447,21 @@ final class LLMRefiner {
         config: LLMConfig,
         dictionaryEntries: [ReplacementEntry] = [],
         learnedHints: [(source: String, replacement: String)] = [],
+        vocabularyTerms: [String] = [],
         context: RefinementContext = RefinementContext(),
         writingProfile: WritingProfile = .defaultProfile
     ) async throws -> String {
         let validEntries = dictionaryEntries.filter { !$0.original.isEmpty && !$0.replacement.isEmpty }
-        let validLearned = learnedHints.filter { !$0.source.isEmpty && !$0.replacement.isEmpty }
+        let relevantLearned = Self.relevantLearnedHints(
+            learnedHints.filter { !$0.source.isEmpty && !$0.replacement.isEmpty },
+            for: text
+        )
         let prompts = Self.buildPrompts(
             text: text,
             language: language,
             dictionaryEntries: validEntries,
-            learnedHints: validLearned,
+            learnedHints: relevantLearned,
+            vocabularyTerms: vocabularyTerms,
             context: context,
             writingProfile: writingProfile
         )
@@ -340,7 +476,7 @@ final class LLMRefiner {
 
         let result = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !result.isEmpty else { return text }
-        let allowedContextTerms = context.topicTerms + validEntries.map(\.replacement) + validLearned.map(\.replacement)
+        let allowedContextTerms = context.topicTerms + vocabularyTerms + validEntries.map(\.replacement) + relevantLearned.map(\.replacement)
         guard Self.isSafeRefinement(
             original: text,
             refined: result,
@@ -600,7 +736,10 @@ final class LLMRefiner {
         let usesAllowedContextTerm = normalizedContextTerms.contains { term in
             lowercased.contains(term) && !original.lowercased().contains(term)
         }
-        if usesAllowedContextTerm && preservedRatio >= 0.25 && distanceRatio <= 1.6 {
+        if usesAllowedContextTerm && preservedRatio >= 0.2 && distanceRatio <= 2.2 {
+            return true
+        }
+        if hasTechnicalToken && original.count <= 20 && preservedRatio >= 0.35 && distanceRatio <= 1.6 {
             return true
         }
         let requiredPreservation = cleanupLevel == .polished ? 0.4 : 0.5
@@ -608,7 +747,10 @@ final class LLMRefiner {
     }
 
     private static func protectedTokens(from text: String) -> [String] {
-        let pattern = #"(?:https?://\S+|\b[\p{L}_][\p{L}\p{N}_./:@#%+=-]*[\p{N}_./:@#%+=-][\p{L}\p{N}_./:@#%+=-]*\b|\b\d+(?:[.,:/-]\d+)*%?\b)"#
+        // Bare hyphens inside words (for example "e-link") are intentionally excluded
+        // from the required trigger set so ASR misrecognitions like e-link -> E-Ink
+        // can still be corrected while URLs, versions, paths, and numbers stay protected.
+        let pattern = #"(?:https?://\S+|\b[\p{L}_][\p{L}\p{N}_./:@#%+=-]*[\p{N}_./:@#%+=][\p{L}\p{N}_./:@#%+=-]*\b|\b\d+(?:[.,:/-]\d+)*%?\b)"#
         guard let expression = try? NSRegularExpression(pattern: pattern) else { return [] }
         let range = NSRange(text.startIndex..., in: text)
         return expression.matches(in: text, range: range).compactMap { match in

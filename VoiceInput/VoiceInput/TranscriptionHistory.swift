@@ -267,10 +267,12 @@ enum ConversationContextBuilder {
     }
 
     /// Extracts recurring or multi-word Latin product/technical topic terms from
-    /// recent utterances and an optional active window title.
+    /// recent utterances, cursor surroundings, and an optional active window title.
     static func extractTopicTerms(
         from utterances: [String],
         windowTitle: String? = nil,
+        cursorText: String? = nil,
+        excludedAppName: String? = nil,
         maxCount: Int = 8
     ) -> [String] {
         guard maxCount > 0 else { return [] }
@@ -282,9 +284,13 @@ enum ConversationContextBuilder {
             var isMultiWord: Bool
         }
 
+        let normalizedExcludedApp = excludedAppName?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
         var statsByKey: [String: CandidateStats] = [:]
+        var seenInContent = Set<String>()
 
-        func recordMatches(in text: String, weight: Int, recency: Int) {
+        func recordMatches(in text: String, weight: Int, recency: Int, isWindowTitle: Bool) {
             guard let termRegex, !text.isEmpty else { return }
             let nsRange = NSRange(text.startIndex..., in: text)
             let matches = termRegex.matches(in: text, range: nsRange)
@@ -295,6 +301,17 @@ enum ConversationContextBuilder {
 
                 let lowercased = candidate.lowercased()
                 guard !genericTokens.contains(lowercased) else { continue }
+                if isWindowTitle,
+                   let normalizedExcludedApp,
+                   !normalizedExcludedApp.isEmpty,
+                   lowercased == normalizedExcludedApp,
+                   !seenInContent.contains(lowercased) {
+                    continue
+                }
+
+                if !isWindowTitle {
+                    seenInContent.insert(lowercased)
+                }
 
                 let isMultiWord = candidate.contains(" ")
                 let termWeight = weight + (isMultiWord ? 1 : 0)
@@ -316,11 +333,15 @@ enum ConversationContextBuilder {
         }
 
         for (index, utterance) in utterances.enumerated() {
-            recordMatches(in: utterance, weight: 2, recency: index + 1)
+            recordMatches(in: utterance, weight: 2, recency: index + 1, isWindowTitle: false)
+        }
+
+        if let cursorText = cursorText?.trimmingCharacters(in: .whitespacesAndNewlines), !cursorText.isEmpty {
+            recordMatches(in: cursorText, weight: 2, recency: utterances.count + 1, isWindowTitle: false)
         }
 
         if let title = windowTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
-            recordMatches(in: title, weight: 1, recency: 0)
+            recordMatches(in: title, weight: 1, recency: 0, isWindowTitle: true)
         }
 
         let sorted = statsByKey.values.sorted { lhs, rhs in

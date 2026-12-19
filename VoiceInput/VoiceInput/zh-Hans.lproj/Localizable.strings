@@ -249,6 +249,9 @@
 "settings.dict.col.replacement" = "替换为";
 "settings.dict.hint" = "添加语音识别常见错误词，配合 LLM 可根据上下文智能替换";
 "settings.dict.title" = "替换词典";
+"settings.dict.vocab_label" = "热词表:";
+"settings.dict.vocab_placeholder" = "例如：Harness, Kaggle, E-Ink, Claude Code, RAG, IRR";
+"settings.dict.vocab_tooltip" = "用逗号或顿号分隔常用英文词/专有名词，会作为 ASR 热词偏置与 LLM 纠错参考";
 "settings.general.recognition.hint" = "选择优先使用本机/云端 ASR，还是 Apple 系统语音识别。";
 "settings.general.recognition.mode_label" = "识别策略:";
 "settings.general.recognition.title" = "识别策略";
@@ -326,6 +329,7 @@
 "snippets.window.title" = "文本片段";
 "speech.error.offline_model_missing" = "当前语言未安装本地离线语音模型";
 "speech.error.unavailable" = "Apple 语音识别当前不可用";
+"speech.language.auto" = "自动 / 中英混说";
 "status.asr.timeout" = "语音识别超时，请检查本机服务状态";
 "status.asr.unavailable" = "语音识别服务不可用，请检查本机服务状态";
 "status.inject.clipboard_error" = "无法写入剪贴板，已取消粘贴";

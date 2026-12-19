@@ -46,6 +46,8 @@ launchctl kickstart -k "gui/$(id -u)/com.zhangwei.voiceinput.cohere-transcribe"
 - `COHERE_TRANSCRIBE_BACKEND`：默认 `mlx`（可选 `transformers` 作为 PyTorch MPS/CPU 回退）
 - `COHERE_TRANSCRIBE_LANGUAGE`：默认 `auto`（支持 14 种语言自动检测，含 `zh`、`en`、`ja`、`ko` 等）
 - `COHERE_TRANSCRIBE_MODE`：默认 `clean`（可选 `verbatim` 保留口头语/重复）
+- `COHERE_TRANSCRIBE_CODE_SWITCH_AUTO_MIN_SECONDS`：默认 `4.0`（请求 `zh` 且音频时长 ≥ 该阈值时自动切换为 `auto` 以提升中英混说准确率；设为 `0` 关闭）
+- `COHERE_TRANSCRIBE_HOTWORD_BIAS`：默认 `1`（启用基于 `prompt` 热词的选择性 Trie-Beam 偏置解码；设为 `0` 关闭）
 - `COHERE_TRANSCRIBE_OFFLINE`：默认 `1`（启用 `HF_HUB_OFFLINE=1` 与 `TRANSFORMERS_OFFLINE=1`）
 - `COHERE_TRANSCRIBE_HOST` / `COHERE_TRANSCRIBE_PORT`：默认 `127.0.0.1` / `8000`
 

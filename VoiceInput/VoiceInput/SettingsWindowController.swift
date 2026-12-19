@@ -85,6 +85,8 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     private var dictSectionTitleLabel: NSTextField!
     private var dictSectionHintLabel: NSTextField!
+    private var vocabLabel: NSTextField!
+    private var vocabField: NSTextField!
     private var dictAddButton: NSButton!
     private var dictRemoveButton: NSButton!
     private var dictOriginalColumn: NSTableColumn!
@@ -614,18 +616,25 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         dictSectionTitleLabel = dictHeader.titleLabel
         dictSectionHintLabel = dictHeader.hintLabel
 
+        vocabLabel = makeLabel(L10n.tr("settings.dict.vocab_label"), y: 230)
+        view.addSubview(vocabLabel)
+
+        vocabField = makeTextField(placeholder: L10n.tr("settings.dict.vocab_placeholder"), y: 230)
+        vocabField.toolTip = L10n.tr("settings.dict.vocab_tooltip")
+        view.addSubview(vocabField)
+
         dictAddButton = NSButton(title: L10n.tr("common.add"), target: self, action: #selector(addDictEntry))
         dictAddButton.bezelStyle = .rounded
-        dictAddButton.frame = NSRect(x: padding, y: 226, width: 84, height: 24)
+        dictAddButton.frame = NSRect(x: padding, y: 196, width: 84, height: 24)
         view.addSubview(dictAddButton)
 
         dictRemoveButton = NSButton(title: L10n.tr("common.delete"), target: self, action: #selector(removeDictEntry))
         dictRemoveButton.bezelStyle = .rounded
-        dictRemoveButton.frame = NSRect(x: padding + 92, y: 226, width: 84, height: 24)
+        dictRemoveButton.frame = NSRect(x: padding + 92, y: 196, width: 84, height: 24)
         view.addSubview(dictRemoveButton)
 
         let tableWidth = windowWidth - padding * 2
-        let dictScrollView = NSScrollView(frame: NSRect(x: padding, y: 20, width: tableWidth, height: 198))
+        let dictScrollView = NSScrollView(frame: NSRect(x: padding, y: 20, width: tableWidth, height: 168))
         dictScrollView.hasVerticalScroller = true
         dictScrollView.borderType = .bezelBorder
         dictScrollView.autohidesScrollers = true
@@ -909,6 +918,7 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         updateLLMKeyPlaceholder(for: llmURLField.stringValue)
 
         // Dictionary
+        vocabField.stringValue = ReplacementDictionary.shared.customVocabulary.joined(separator: ", ")
         dictEntries = ReplacementDictionary.shared.entries
         dictTableView.reloadData()
     }
@@ -1102,6 +1112,9 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
         dictSectionTitleLabel?.stringValue = L10n.tr("settings.dict.title")
         dictSectionHintLabel?.stringValue = L10n.tr("settings.dict.hint")
+        vocabLabel?.stringValue = L10n.tr("settings.dict.vocab_label")
+        vocabField?.placeholderString = L10n.tr("settings.dict.vocab_placeholder")
+        vocabField?.toolTip = L10n.tr("settings.dict.vocab_tooltip")
         dictAddButton?.title = L10n.tr("common.add")
         dictRemoveButton?.title = L10n.tr("common.delete")
         dictOriginalColumn?.title = L10n.tr("settings.dict.col.original")
@@ -1352,7 +1365,10 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
             return
         }
 
-        // Save Dictionary
+        // Save Dictionary & Hotword Vocabulary
+        let vocabulary = VocabularyPolicy.parse(from: vocabField.stringValue)
+        vocabField.stringValue = vocabulary.joined(separator: ", ")
+        ReplacementDictionary.shared.replaceCustomVocabulary(with: vocabulary)
         dictEntries = validatedEntries
         dictTableView.reloadData()
         ReplacementDictionary.shared.replaceAll(with: validatedEntries)

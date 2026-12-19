@@ -73,13 +73,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }()
     private static let languageKey = "selectedLanguage"
     private static let defaultLanguage = "zh-CN"
-    private static let languages: [(id: String, name: String)] = [
-        ("zh-CN", "简体中文"),
-        ("zh-TW", "繁體中文"),
-        ("en-US", "English"),
-        ("ja-JP", "日本語"),
-        ("ko-KR", "한국어"),
-    ]
+    private static var languages: [(id: String, name: String)] {
+        [
+            ("auto", L10n.tr("speech.language.auto")),
+            ("zh-CN", "简体中文"),
+            ("zh-TW", "繁體中文"),
+            ("en-US", "English"),
+            ("ja-JP", "日本語"),
+            ("ko-KR", "한국어"),
+        ]
+    }
+
+    private func appleSpeechLocaleIdentifier(for language: String) -> String {
+        guard language.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "auto" else {
+            return language
+        }
+        let preferred = Locale.preferredLanguages.first?.lowercased() ?? ""
+        if preferred.hasPrefix("en") {
+            return "en-US"
+        }
+        if preferred.hasPrefix("zh-hant") || preferred.hasPrefix("zh-tw") || preferred.hasPrefix("zh-hk") {
+            return "zh-TW"
+        }
+        return "zh-CN"
+    }
 
     private var hotkeyTrigger: KeyMonitor.Trigger {
         get {
@@ -251,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hasExternalASRConfig: ASRConfig.load() != nil,
             disableAppleSpeechPreview: disableAppleSpeechPreview
         ) {
-            speechRecognizer.prewarm(localeIdentifier: selectedLanguage)
+            speechRecognizer.prewarm(localeIdentifier: appleSpeechLocaleIdentifier(for: selectedLanguage))
         }
 
         // Run as menu bar accessory app (no dock icon)
@@ -582,7 +599,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     throw RetryFlowError.emptyTranscript
                 }
 
-                let dictionaryText = ReplacementDictionary.shared.apply(to: trimmed)
+                let scriptNormalized = ScriptNormalizationPolicy.normalizeIfNeeded(trimmed, speechLanguage: self.selectedLanguage)
+                let dictionaryText = ReplacementDictionary.shared.apply(to: scriptNormalized)
                 let localProcessing = WritingProcessor.process(dictionaryText: dictionaryText, profile: profile)
                 let snippetResult = expandSnippetIfNeeded(
                     localProcessing.text,
@@ -1072,9 +1090,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     from: TranscriptionHistory.shared.records,
                     bundleIdentifier: application?.bundleIdentifier
                 )
+                let cursorText = [surrounding.before, surrounding.after]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
                 let topicTerms = ConversationContextBuilder.extractTopicTerms(
                     from: recentUtterances,
-                    windowTitle: windowTitle
+                    windowTitle: windowTitle,
+                    cursorText: cursorText.isEmpty ? nil : cursorText,
+                    excludedAppName: application?.localizedName
                 )
                 context.windowTitle = windowTitle
                 context.recentUtterances = recentUtterances
@@ -1319,7 +1343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if shouldUseAppleSpeech {
             do {
                 try speechRecognizer.start(
-                    localeIdentifier: selectedLanguage,
+                    localeIdentifier: appleSpeechLocaleIdentifier(for: selectedLanguage),
                     contextualStrings: ReplacementDictionary.shared.speechContextualStrings,
                     requireOnDevice: true
                 )
@@ -1452,7 +1476,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             let asrConfig = ASRConfig.load()
-            let recognitionHints = ReplacementDictionary.shared.recognitionHints
+            let isLocalPrivateASR = asrConfig.map { LLMConfig.allowsEmptyAPIKey(for: $0.baseURL) } ?? false
+            let sessionContextTerms = (conversationContextEnabled && isLocalPrivateASR)
+                ? capturedRefinementContext.topicTerms
+                : []
+            let recognitionHints = RecognitionHintPolicy.mergedHints(
+                vocabulary: ReplacementDictionary.shared.customVocabulary,
+                dictionaryEntries: ReplacementDictionary.shared.entries,
+                contextTerms: sessionContextTerms
+            )
             let recordedAudioURL = audioEngine.recordedFileURL
             let applePreview = appleRecognizerAvailable ? speechRecognizer.lastPartialText : ""
 
@@ -1608,8 +1640,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
             // Keep the recognizer output and every local transformation distinct so
             // the user can inspect or recover the exact text later.
-            let dictionaryText = ReplacementDictionary.shared.apply(to: trimmed)
-            if dictionaryText != trimmed {
+            let scriptNormalized = ScriptNormalizationPolicy.normalizeIfNeeded(trimmed, speechLanguage: language)
+            let dictionaryText = ReplacementDictionary.shared.apply(to: scriptNormalized)
+            if dictionaryText != scriptNormalized {
                 logger.debug("[DICTIONARY_APPLIED] Dictionary replacement finished.")
             }
             let localProcessing = WritingProcessor.process(dictionaryText: dictionaryText, profile: profile)
@@ -1636,11 +1669,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 floatingPanel.setMode(.refining)
                 floatingPanel.update(text: finalText)
                 do {
-                    let refined = try await refineBeforeInjection(
-                        fallbackText: finalText,
-                        sid: sid,
-                        config: llmConfig,
-                        profile: profile
+                    let refined = ScriptNormalizationPolicy.normalizeIfNeeded(
+                        try await refineBeforeInjection(
+                            fallbackText: finalText,
+                            sid: sid,
+                            config: llmConfig,
+                            profile: profile
+                        ),
+                        speechLanguage: language
                     )
                     if refined != finalText {
                         logger.debug("[WRITING_REFINEMENT_APPLIED] AI refinement accepted.")
@@ -1839,6 +1875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         profile: WritingProfile
     ) async throws -> String {
         let dictEntries = ReplacementDictionary.shared.entries
+        let vocabularyTerms = ReplacementDictionary.shared.customVocabulary
         let learnedHints = CorrectionLearningStore.shared.softCorrectionHints
         let language = selectedLanguage
         let refinementContext = capturedRefinementContext
@@ -1849,6 +1886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 config: config,
                 dictionaryEntries: dictEntries,
                 learnedHints: learnedHints,
+                vocabularyTerms: vocabularyTerms,
                 context: refinementContext,
                 writingProfile: profile
             )
@@ -1903,17 +1941,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             let dictEntries = ReplacementDictionary.shared.entries
+            let vocabularyTerms = ReplacementDictionary.shared.customVocabulary
             let learnedHints = CorrectionLearningStore.shared.softCorrectionHints
             do {
                 let baseText = lastTranscribedText
-                let refined = try await llmRefiner.refine(
-                    baseText,
-                    language: selectedLanguage,
-                    config: config,
-                    dictionaryEntries: dictEntries,
-                    learnedHints: learnedHints,
-                    context: capturedRefinementContext,
-                    writingProfile: sessionWritingProfile
+                let refined = ScriptNormalizationPolicy.normalizeIfNeeded(
+                    try await llmRefiner.refine(
+                        baseText,
+                        language: selectedLanguage,
+                        config: config,
+                        dictionaryEntries: dictEntries,
+                        learnedHints: learnedHints,
+                        vocabularyTerms: vocabularyTerms,
+                        context: capturedRefinementContext,
+                        writingProfile: sessionWritingProfile
+                    ),
+                    speechLanguage: selectedLanguage
                 )
                 guard !Task.isCancelled, sessionID == sid else { return }
                 logger.debug("After LLM refinement: \(refined, privacy: .private)")
